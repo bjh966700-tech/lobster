@@ -104,10 +104,11 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 - **버그 수정 (12-02, 코드)**: 오류 문구 조사("프롬프트를", "메모는" — `josa()`), 형식이 틀린 링크도 "카드를 찾을 수 없습니다" 안내. 자동 시험 8개 통과
 - **Sprint 2 Lambda 재배포 (12-02, 콘솔·시드니)**: `DEPLOY.md` ⚡ 1~4번 — `lobster-api` 코드를 main의 `backend/index.mjs`로 교체(zip 업로드 → 즉시 배포), 환경 변수 `APP_URL`·`WS_ENDPOINT`(https://) 추가, `lobster-http`에 `ANY /mcp` 경로 + 기존 `lobster-api` 통합(`ro1ivm9`) 연결. 최소 권한 역할 교체는 하지 않음(미룬 일 그대로)
 - **배포본 확인 (12-02)**: `POST /cards` `{"answer":"a"}` → 400 "프롬프트를 입력해 주세요.", `/cards/nope` → 404 "카드를 찾을 수 없습니다. …", MCP `initialize` 200(서버 `baton` 0.4.0), `tools/list` 도구 4개(`get_card`·`get_messages`·`post_message`·`create_card`), 기존 카드 `GET`·MCP `get_card` 정상
+- **MCP 배포본 시험 (12-02)**: Claude 커스텀 커넥터 "바톤"(인증 없음) 추가 후 Claude가 직접 `create_card`(시험 카드 `2UvQdc5pDz`) → `get_card`(링크로 읽기) → `post_message` → `get_messages` 모두 성공. WebSocket으로 접속해 둔 시험 클라이언트에 `post_message`가 실시간 도착(`WS_ENDPOINT` 동작 확인)
 - 배포 주소 체크리스트 D: 실시간 채팅(두 탭)·새로고침 유지·안내 문구·CloudWatch·Billing 확인, AI용 복사 → Claude 붙여넣기로 맥락 전달 확인
 
 ### ⏳ 남은 일 — Sprint 2 (마감 12/7 00:00 예상)
-- [ ] Claude에 커스텀 커넥터 "바톤" 추가 → 링크 읽기 / 채팅방에 남기기(열린 화면에 실시간 표시) / 카드 만들기 시험 (`docs/IMPROVEMENTS.md` 5장 완료 기준)
+- [ ] 사람이 브라우저로 확인: 시험 카드 https://main.d2byt69swcwe5a.amplifyapp.com/?id=2UvQdc5pDz 를 열어 🤖 Claude 메시지가 보이는지, 그리고 카드를 열어 둔 채 Claude 앱에서 "채팅방에 남겨줘" → 새로고침 없이 뜨는지
 - [ ] `docs/IMPROVEMENTS.md` 2장에 11/30 사용자 피드백 채우기, 팀 Notion에 Sprint 2 Planning 작성
 - [ ] (여유 시) 개선안 5번: 채팅에서 MCP(AI) 메시지 🤖 구분 표시
 
