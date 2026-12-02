@@ -2,7 +2,7 @@
 
 > 이 문서 하나만 읽으면 프로젝트를 이어서 개발할 수 있게 작성했습니다.
 > Claude Code, Kiro, Codex 등 어떤 에이전트든 **작업 전에 이 문서를 먼저 읽고**, 작업 후 바뀐 내용을 이 문서에 반영하세요.
-> 최종 갱신: 2026-12-02 (Sprint 2 진행 중 — MCP 서버·버그 수정 코드 완료, Lambda 재배포 대기)
+> 최종 갱신: 2026-12-02 (Sprint 2 진행 중 — MCP 서버·버그 수정 배포 완료, 커넥터 시험 대기)
 
 ---
 
@@ -102,11 +102,11 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 - **Sprint 2 (12-02)**: 개선안 문서 `docs/IMPROVEMENTS.md` 작성
 - **MCP 서버 첫 버전 (12-02, 코드)**: `POST /mcp` — 도구 `get_card`, `get_messages`, `post_message`(WebSocket 실시간 전달), `create_card`. SDK 없이 JSON-RPC 직접 구현, 상태 없음 + JSON 응답. 자동 시험 추가, 공식 MCP SDK 클라이언트로 로컬 연결 확인. `docs/API.md` 7장, `template.yaml`(`ANY /mcp`, `APP_URL`, `WS_ENDPOINT`) 갱신
 - **버그 수정 (12-02, 코드)**: 오류 문구 조사("프롬프트를", "메모는" — `josa()`), 형식이 틀린 링크도 "카드를 찾을 수 없습니다" 안내. 자동 시험 8개 통과
+- **Sprint 2 Lambda 재배포 (12-02, 콘솔·시드니)**: `DEPLOY.md` ⚡ 1~4번 — `lobster-api` 코드를 main의 `backend/index.mjs`로 교체(zip 업로드 → 즉시 배포), 환경 변수 `APP_URL`·`WS_ENDPOINT`(https://) 추가, `lobster-http`에 `ANY /mcp` 경로 + 기존 `lobster-api` 통합(`ro1ivm9`) 연결. 최소 권한 역할 교체는 하지 않음(미룬 일 그대로)
+- **배포본 확인 (12-02)**: `POST /cards` `{"answer":"a"}` → 400 "프롬프트를 입력해 주세요.", `/cards/nope` → 404 "카드를 찾을 수 없습니다. …", MCP `initialize` 200(서버 `baton` 0.4.0), `tools/list` 도구 4개(`get_card`·`get_messages`·`post_message`·`create_card`), 기존 카드 `GET`·MCP `get_card` 정상
 - 배포 주소 체크리스트 D: 실시간 채팅(두 탭)·새로고침 유지·안내 문구·CloudWatch·Billing 확인, AI용 복사 → Claude 붙여넣기로 맥락 전달 확인
 
 ### ⏳ 남은 일 — Sprint 2 (마감 12/7 00:00 예상)
-- [ ] **Lambda 재배포** (사람이 콘솔에서): `docs/DEPLOY.md` 맨 위 ⚡ 절차 — 코드 붙여넣기, 환경 변수 `APP_URL`·`WS_ENDPOINT`, HTTP API에 `ANY /mcp` 경로 추가. 이때 최소 권한 역할 교체도 같이 (미룬 일 참고)
-- [ ] 배포본에서 오류 문구 2개 확인, `tools/list` 확인
 - [ ] Claude에 커스텀 커넥터 "바톤" 추가 → 링크 읽기 / 채팅방에 남기기(열린 화면에 실시간 표시) / 카드 만들기 시험 (`docs/IMPROVEMENTS.md` 5장 완료 기준)
 - [ ] `docs/IMPROVEMENTS.md` 2장에 11/30 사용자 피드백 채우기, 팀 Notion에 Sprint 2 Planning 작성
 - [ ] (여유 시) 개선안 5번: 채팅에서 MCP(AI) 메시지 🤖 구분 표시
