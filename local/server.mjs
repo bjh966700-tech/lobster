@@ -1,4 +1,4 @@
-// 로컬 시험용 서버: AWS 없이 화면 + HTTP API + 실시간 채팅(WebSocket)을 한 번에 띄웁니다.
+// 로컬 시험용 서버: AWS 없이 화면 + HTTP API + 실시간 채팅(WebSocket) + MCP(/api/mcp)를 한 번에 띄웁니다.
 // 실행: npm install → npm run dev → http://localhost:3000
 // (저장은 메모리에만 되므로 서버를 끄면 카드와 채팅이 사라집니다)
 import http from "node:http";
@@ -11,6 +11,7 @@ import { makeApp } from "../backend/index.mjs";
 
 const PORT = Number(process.env.PORT || 3000);
 const root = fileURLToPath(new URL("../frontend/", import.meta.url));
+process.env.APP_URL ||= `http://localhost:${PORT}`; // MCP가 만드는 공유 링크용
 
 // ---- 메모리 저장소 (DynamoDB 흉내) ----
 const cards = new Map();

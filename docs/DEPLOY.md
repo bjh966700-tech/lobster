@@ -1,4 +1,4 @@
-# AWS 배포 가이드 (Sprint 1 + 실시간 채팅)
+# AWS 배포 가이드 (실시간 채팅 + MCP)
 
 > **실제 배포 현황 (2026-11-25, 콘솔 B 방식)** — 무료 플랜 프로젝트는 **시드니 `ap-southeast-2`** 에만 할당돼 서울을 쓸 수 없어(플랜 업그레이드 필요) 시드니에 배포했습니다. 아래 절차의 `ap-northeast-2`는 `ap-southeast-2`로 바꿔 읽으세요.
 >
@@ -6,13 +6,30 @@
 > |---|---|
 > | DynamoDB | `lobster-cards`, `lobster-messages`, `lobster-connections`(GSI `byCard`, TTL `ttl`) — 온디맨드 |
 > | Lambda | `lobster-api` (Node.js 24.x). 실행 역할은 콘솔이 자동 생성한 `PowerUserRole`(AWS 관리형 PowerUserAccess) — 권한이 넓으니 나중에 최소 권한 역할로 교체 권장 |
-> | HTTP API | `lobster-http` → `https://d53kr4pr9d.execute-api.ap-southeast-2.amazonaws.com` |
+> | HTTP API | `lobster-http` → `https://d53kr4pr9d.execute-api.ap-southeast-2.amazonaws.com` (MCP: `…/mcp` — Sprint 2 업데이트 후) |
 > | WebSocket API | `lobster-chat` → `wss://tau0dq4z3l.execute-api.ap-southeast-2.amazonaws.com/production` |
 > | Amplify | 앱 `lobster` (`d2byt69swcwe5a`), GitHub `main` 연결, 출력 디렉터리 `frontend` → `https://main.d2byt69swcwe5a.amplifyapp.com` |
 >
 > 무료 플랜 프로젝트 기준 리전(시드니)을 확인하고 그 리전으로 통일하세요. (원래 계획은 서울 `ap-northeast-2`)
 > 시작 전에 Billing 콘솔에서 Free plan 여부, 남은 크레딧, 만료일을 확인하세요. 무료로 안 되면 **교수님께 알리고 유료로 바꾸지 마세요.**
 > 비밀번호·액세스 키·인증 코드는 팀원과 공유하거나 Git/Notion에 적지 않습니다.
+
+## ⚡ 이미 배포한 상태에서 Sprint 2 업데이트 (MCP + 오류 문구 수정) — 콘솔 10분
+
+> 화면(Amplify)은 `main`에 push하면 자동 배포되지만, **Lambda 코드와 API 경로는 자동으로 안 바뀝니다.** 아래를 한 번 해 주세요. (시드니 리전 확인)
+
+1. **Lambda 코드 다시 올리기**: Lambda → `lobster-api` → 코드 탭 → `index.mjs` 내용을 전부 지우고 GitHub `main`의 `backend/index.mjs` 내용을 붙여넣기 → **Deploy**
+2. **환경 변수 2개 추가**: 구성 → 환경 변수 → 편집
+   - `APP_URL` = `https://main.d2byt69swcwe5a.amplifyapp.com`
+   - `WS_ENDPOINT` = `https://tau0dq4z3l.execute-api.ap-southeast-2.amazonaws.com/production` ← `wss://`가 아니라 **`https://`**
+3. **HTTP API에 경로 추가**: API Gateway → `lobster-http` → Routes → **Create** → 메서드 `ANY`, 경로 `/mcp` → 만든 경로 선택 → **Attach integration** → 기존 `lobster-api` 통합 선택 (스테이지 `$default`는 자동 배포)
+4. **확인** (아무 터미널, Windows는 PowerShell에서 `curl.exe`):
+   - 오류 문구: `POST /cards`에 `{"answer":"a"}` → `"프롬프트를 입력해 주세요."`
+   - 없는 링크: `/cards/nope` → `"카드를 찾을 수 없습니다. …"`
+   - MCP: `docs/API.md` 7.3의 `tools/list` → 도구 4개
+5. **AI 앱 연결**: `docs/API.md` 7.4대로 Claude에 커스텀 커넥터 `바톤` 추가 → 카드 링크를 주고 "읽고 의견 줘", "결론을 채팅방에 남겨 줘" 시험
+
+---
 
 두 가지 방법이 있습니다. **A(SAM, 추천)** 는 명령어 한 번으로 전부 만들고, **B(콘솔)** 는 클릭으로 하나씩 만듭니다.
 
@@ -62,6 +79,7 @@ sam deploy --guided
    - `CARDS_TABLE` = `lobster-cards`
    - `MESSAGES_TABLE` = `lobster-messages`
    - `CONNECTIONS_TABLE` = `lobster-connections`
+   - (MCP용, B-4·C 이후에 채움) `APP_URL` = 화면 주소, `WS_ENDPOINT` = `https://{wsApiId}.execute-api.{리전}.amazonaws.com/production`
 4. 구성 → 권한 → 실행 역할 클릭 → 권한 추가 → 인라인 정책 → JSON (계정 ID 12자리를 넣으세요):
 ```json
 {
@@ -92,6 +110,7 @@ sam deploy --guided
    - `POST /cards`
    - `GET /cards/{id}`
    - `GET /cards/{id}/messages`
+   - `ANY /mcp` (MCP 서버)
    (모두 `lobster-api`로)
 3. 스테이지 `$default` (자동 배포)
 4. 왼쪽 **CORS**: Allow-Origin `*`, Allow-Methods `GET,POST,OPTIONS`, Allow-Headers `content-type` → 저장

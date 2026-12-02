@@ -2,7 +2,7 @@
 
 > 이 문서 하나만 읽으면 프로젝트를 이어서 개발할 수 있게 작성했습니다.
 > Claude Code, Kiro, Codex 등 어떤 에이전트든 **작업 전에 이 문서를 먼저 읽고**, 작업 후 바뀐 내용을 이 문서에 반영하세요.
-> 최종 갱신: 2026-11-25 (Sprint 1 진행 중 — AWS 시드니 배포 완료)
+> 최종 갱신: 2026-12-02 (Sprint 2 진행 중 — MCP 서버·버그 수정 코드 완료, Lambda 재배포 대기)
 
 ---
 
@@ -74,10 +74,11 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 | 수업 안내 | 슬랙 `eureka2026` → `#0-공지`, `#1-수업중소통`, `#5-과제제출` |
 | API 명세 | [`docs/API.md`](docs/API.md) |
 | 배포 가이드 | [`docs/DEPLOY.md`](docs/DEPLOY.md) |
+| 개선안 (Sprint 2) | [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) |
 
 ---
 
-## 4. 현재 상태 (2026-11-25 기준)
+## 4. 현재 상태 (2026-12-02 기준)
 
 ### ✅ 완료
 - 카드 작성(제목·사용한 AI·작성자·프롬프트·AI 답변·메모) → DynamoDB 저장 → 공유 링크(`?id=`) 생성·자동 복사
@@ -98,9 +99,19 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 - 팀 Notion 기록 갱신 (11-25): 서비스 이름, GitHub·배포 주소, AWS 플랜/크레딧/리전, 완료 기준 체크, 일요일 결과 기록, 팀원별 기여
   - 김가윤: 서비스 아이디어 구상(채팅 형식, 벤치마킹, 유사 서비스 탐색)·구체화, 풀스택 프로그래밍(AI 활용), 프로토타입 시연
   - 변재엽: 서비스 아이디어 구상(AI 내용 공유 플랫폼)·구체화, 풀스택 프로그래밍(AI 활용), AWS 서버 배포
+- **Sprint 2 (12-02)**: 개선안 문서 `docs/IMPROVEMENTS.md` 작성
+- **MCP 서버 첫 버전 (12-02, 코드)**: `POST /mcp` — 도구 `get_card`, `get_messages`, `post_message`(WebSocket 실시간 전달), `create_card`. SDK 없이 JSON-RPC 직접 구현, 상태 없음 + JSON 응답. 자동 시험 추가, 공식 MCP SDK 클라이언트로 로컬 연결 확인. `docs/API.md` 7장, `template.yaml`(`ANY /mcp`, `APP_URL`, `WS_ENDPOINT`) 갱신
+- **버그 수정 (12-02, 코드)**: 오류 문구 조사("프롬프트를", "메모는" — `josa()`), 형식이 틀린 링크도 "카드를 찾을 수 없습니다" 안내. 자동 시험 8개 통과
 - 배포 주소 체크리스트 D: 실시간 채팅(두 탭)·새로고침 유지·안내 문구·CloudWatch·Billing 확인, AI용 복사 → Claude 붙여넣기로 맥락 전달 확인
 
-### ⏳ 남은 일 — Sprint 1 (마감 11/30 00:00)
+### ⏳ 남은 일 — Sprint 2 (마감 12/7 00:00 예상)
+- [ ] **Lambda 재배포** (사람이 콘솔에서): `docs/DEPLOY.md` 맨 위 ⚡ 절차 — 코드 붙여넣기, 환경 변수 `APP_URL`·`WS_ENDPOINT`, HTTP API에 `ANY /mcp` 경로 추가. 이때 최소 권한 역할 교체도 같이 (미룬 일 참고)
+- [ ] 배포본에서 오류 문구 2개 확인, `tools/list` 확인
+- [ ] Claude에 커스텀 커넥터 "바톤" 추가 → 링크 읽기 / 채팅방에 남기기(열린 화면에 실시간 표시) / 카드 만들기 시험 (`docs/IMPROVEMENTS.md` 5장 완료 기준)
+- [ ] `docs/IMPROVEMENTS.md` 2장에 11/30 사용자 피드백 채우기, 팀 Notion에 Sprint 2 Planning 작성
+- [ ] (여유 시) 개선안 5번: 채팅에서 MCP(AI) 메시지 🤖 구분 표시
+
+### ⏳ Sprint 1에서 넘어온 일 (상태 확인 필요)
 - [ ] D 체크리스트 사람 확인: **두 사람이 서로 다른 기기로 동시에 접속해 실시간 채팅** ("지금 2명 접속 중" 화면 스크린샷 남기기)
 - [ ] 팀 Notion: 각자 작업 가능 시간, 3. 역할과 작업 계획 표의 담당자 채우기
 - [ ] 슬랙 `#1-수업중소통` 팀 등록 — 사람이 직접 (에이전트가 대신 올리지 말 것)
@@ -109,11 +120,9 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 - [ ] 리전 확인: 수업 안내는 서울이었으나 시드니로 배포함 → 문제 되는지 교수님께 확인
 - [ ] (선택) 점검용 테스트 카드 2개 정리 여부 결정
 
-### ⏭️ 미룬 일 (Sprint 2에서)
+### ⏭️ 미룬 일
 - Lambda 실행 역할을 자동 생성된 `PowerUserRole`(PowerUserAccess)에서 DynamoDB·ManageConnections만 허용하는 최소 권한 역할로 교체 — 콘솔 IAM JSON 편집기가 자동 입력을 받지 않아 인라인 정책을 못 넣었음 (사용자가 다음에 하기로 함)
 - (선택) Lambda 환경 변수 `ALLOW_ORIGIN`을 배포 주소로 좁히기
-- 서버 오류 문구 조사 오류 수정: 필수값 누락 시 "프롬프트**을** 입력해 주세요." → "프롬프트**를**" (`backend/index.mjs` `validateCard`). 고친 뒤 Lambda에 코드 다시 올려야 반영됨
-- ID 형식이 틀린 링크(`?id=nope`)에서 "지원하지 않는 요청입니다." 대신 "카드를 찾을 수 없습니다" 안내가 나오게 하기
 
 ---
 
@@ -121,7 +130,7 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 
 ```
 브라우저 (frontend/ — 빌드 없는 HTML/CSS/JS, Amplify Hosting)
-  ├─ HTTPS ─▶ API Gateway HTTP API ─┐
+  ├─ HTTPS ─▶ API Gateway HTTP API ─┐   (AI 앱 → POST /mcp 도 여기로)
   └─ WSS  ─▶ API Gateway WebSocket ─┴─▶ Lambda `backend/index.mjs` (1개) ─▶ DynamoDB
                                                                          ├ cards       (pk id)
                                                                          ├ messages    (pk cardId, sk "타임스탬프#난수")
@@ -140,7 +149,8 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 | `tests/smoke.test.mjs` | node:test — 로컬 서버를 띄워 API·채팅 검증 |
 | `template.yaml` | AWS SAM: 테이블 3, HTTP API, WebSocket API, Lambda, 권한 |
 | `docs/API.md` | API 명세 (요청/응답/오류/WS 메시지/데이터 모델/환경 변수) |
-| `docs/DEPLOY.md` | 배포 절차(SAM·콘솔·Amplify)와 제출 전 체크리스트 |
+| `docs/DEPLOY.md` | 배포 절차(SAM·콘솔·Amplify)와 제출 전 체크리스트, 맨 위에 Sprint 2 업데이트 절차 |
+| `docs/IMPROVEMENTS.md` | Sprint 2 개선안 (문제 → 개선 → 우선순위·상태, 완료 기준, 발표용 전후 비교) |
 
 ---
 
@@ -199,7 +209,8 @@ sam build && sam deploy   # 백엔드 배포 (docs/DEPLOY.md)
 
 ### Sprint 1 (지금) — 남은 일은 4번 참고
 
-### Sprint 2 후보 (13→14주차): "팀이 한곳에서 쓰기 + 플랫폼 안 AI"
+### Sprint 2 (13→14주차) — 확정 범위: **MCP 첫 버전 + 버그 수정** (12-02 사용자 결정). 상세는 `docs/IMPROVEMENTS.md`
+아래는 원래 후보 목록 (팀 공간 등은 Sprint 3로)
 1. **팀 공간**: 팀(방) 만들기 → 초대 링크/코드 → 팀 카드 목록·검색. 테이블 `teams`, 카드에 `teamId`
 2. **플랫폼 안에서 AI에게 이어서 질문 (Amazon Bedrock)**: `POST /cards/{id}/ask` → 카드 맥락(프롬프트·답변·메모·최근 채팅) + 질문을 Bedrock(예: Claude 계열)에 전달 → 답을 채팅방에 `type: "ai"` 메시지로 브로드캐스트. 먼저 계정·리전·모델 이용 가능 여부와 비용 확인, 실패 시 "AI용 복사"로 대체
 3. 채팅에서 카드 내용 인용/답글(스레드)
@@ -207,7 +218,7 @@ sam build && sam deploy   # 백엔드 배포 (docs/DEPLOY.md)
 5. 사용자 피드백(11/30) 반영 항목
 
 ### Sprint 3 후보 (14→15주차): "각자의 AI가 팀 맥락을 직접 읽기"
-1. **MCP 서버**: 도구 `list_cards(teamId)`, `get_card(id)`, `search_cards(query)`, `post_message(cardId, text)` — Lambda + API Gateway로 원격 MCP(Streamable HTTP) 제공, Claude/Kiro에서 연결 시연
+1. **MCP 확장**: 첫 버전(`get_card`, `get_messages`, `post_message`, `create_card`)은 Sprint 2에 완료. 팀 공간이 생기면 `list_cards(teamId)`, `search_cards(query)` 추가, Claude/Kiro 연결 시연
 2. 로그인(Cognito) 및 팀 권한
 3. 발표 준비: 처음 온 사용자가 핵심 과정을 끝까지 완료하는지 사용자 시험, 변경 전후 비교, 남은 한계 정리
 4. 그 외: AI 답변 요약(Bedrock), 프롬프트 템플릿 저장소, 파일 첨부(S3), 반응(이모지), 알림
@@ -227,3 +238,6 @@ sam build && sam deploy   # 백엔드 배포 (docs/DEPLOY.md)
 | 11-25 | 리전을 서울 → **시드니 `ap-southeast-2`** 로 변경 | AWS 무료 플랜 프로젝트가 시드니에 할당되고 다른 리전은 플랜 업그레이드가 필요. 유료 전환 금지 규칙 때문에 시드니 사용 |
 | 11-25 | 배포는 콘솔(B) + Amplify GitHub 연결 | 사용자 지시 |
 | 11-25 | 서비스 이름 **바톤** (팀명은 랍스터 유지) | "AI 대화를 바톤처럼 넘겨 이어 달리기" 비유. AWS 리소스·리포 이름은 그대로 |
+| 12-02 | Sprint 2 범위: MCP 첫 버전 + 버그 수정 (팀 공간은 미룸) | 팀 공간은 화면·DB·콘솔 작업이 커서 5일에 빠듯. MCP는 기존 Lambda에 경로 하나 추가로 가능 |
+| 12-02 | MCP는 SDK 없이 JSON-RPC 직접 구현, 상태 없음 + JSON 응답 | Lambda 외부 패키지 금지 규칙, 세션 저장 불필요 |
+| 12-02 | MCP에 카드 목록·검색 도구는 넣지 않음 | 로그인이 없어 목록을 열면 모든 카드가 노출됨 → 팀 공간 이후 |

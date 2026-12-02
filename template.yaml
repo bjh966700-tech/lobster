@@ -1,13 +1,17 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  바톤 백엔드 — HTTP API(카드·채팅 기록) + WebSocket API(실시간 팀 채팅)
+  바톤 백엔드 — HTTP API(카드·채팅 기록·MCP) + WebSocket API(실시간 팀 채팅)
   + Lambda 1개 + DynamoDB 3개. 배포: sam build && sam deploy --guided
 
 Parameters:
   WebSocketStageName:
     Type: String
     Default: production
+  AppUrl:
+    Type: String
+    Default: ""
+    Description: 화면(Amplify) 주소. MCP가 공유 링크를 만들 때 사용 (예 https://main.xxxx.amplifyapp.com)
 
 Globals:
   Function:
@@ -75,6 +79,8 @@ Resources:
           CARDS_TABLE: !Ref CardsTable
           MESSAGES_TABLE: !Ref MessagesTable
           CONNECTIONS_TABLE: !Ref ConnectionsTable
+          APP_URL: !Ref AppUrl
+          WS_ENDPOINT: !Sub "https://${WebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/${WebSocketStageName}"
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref CardsTable }
         - DynamoDBCrudPolicy: { TableName: !Ref MessagesTable }
@@ -93,6 +99,9 @@ Resources:
         GetMessages:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Path: "/cards/{id}/messages", Method: GET }
+        Mcp:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /mcp, Method: ANY }
 
   # ---------------- WebSocket API ----------------
   WebSocketApi:
@@ -155,6 +164,9 @@ Outputs:
   HttpApiUrl:
     Description: frontend/config.js 의 LOBSTER_API_URL
     Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  McpUrl:
+    Description: Claude 등 AI 앱에 추가할 MCP 서버 주소
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/mcp"
   WebSocketUrl:
     Description: frontend/config.js 의 LOBSTER_WS_URL
     Value: !Sub "wss://${WebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/${WebSocketStageName}"
