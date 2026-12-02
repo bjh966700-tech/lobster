@@ -7,7 +7,7 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer } from "ws";
-import { makeApp } from "../backend/index.mjs";
+import { devVerifyToken, makeApp } from "../backend/index.mjs";
 
 const PORT = Number(process.env.PORT || 3000);
 const root = fileURLToPath(new URL("../frontend/", import.meta.url));
@@ -25,6 +25,8 @@ const store = {
     messages.get(m.cardId).push(m);
   },
   listMessages: async (cardId, limit) => (messages.get(cardId) || []).slice(-limit),
+  listCardsByOwner: async (ownerId, limit) =>
+    [...cards.values()].filter((c) => c.ownerId === ownerId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit),
   putConnection: async (c) => void conns.set(c.connectionId, c),
   getConnection: async (id) => conns.get(id),
   deleteConnection: async (id) => void conns.delete(id),
@@ -39,7 +41,8 @@ async function send(connectionId, data) {
   s.send(JSON.stringify(data));
   return true;
 }
-const app = makeApp({ store, send });
+// 로그인: 로컬에서는 구글 대신 "이름만 입력하는" 시험용 로그인(dev 토큰)을 쓴다
+const app = makeApp({ store, send, verifyToken: devVerifyToken });
 const wsEvent = (eventType, connectionId, extra = {}) => ({ requestContext: { eventType, connectionId }, ...extra });
 
 // ---- HTTP ----
@@ -50,7 +53,12 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname.startsWith("/api/")) {
     let body = "";
     for await (const chunk of req) body += chunk;
-    const out = await app.http({ rawPath: url.pathname.slice(4), requestContext: { http: { method: req.method } }, body });
+    const out = await app.http({
+      rawPath: url.pathname.slice(4),
+      requestContext: { http: { method: req.method } },
+      headers: { authorization: req.headers.authorization || "" },
+      body,
+    });
     res.writeHead(out.statusCode, out.headers);
     return res.end(out.body);
   }
@@ -58,7 +66,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/config.js") {
     res.writeHead(200, { "Content-Type": TYPES[".js"] });
     return res.end(
-      `window.LOBSTER_API_URL = "http://localhost:${PORT}/api";\nwindow.LOBSTER_WS_URL = "ws://localhost:${PORT}/ws";`
+      `window.LOBSTER_API_URL = "http://localhost:${PORT}/api";\nwindow.LOBSTER_WS_URL = "ws://localhost:${PORT}/ws";\nwindow.LOBSTER_AUTH = { dev: true };`
     );
   }
 

@@ -14,6 +14,9 @@
 > 시작 전에 Billing 콘솔에서 Free plan 여부, 남은 크레딧, 만료일을 확인하세요. 무료로 안 되면 **교수님께 알리고 유료로 바꾸지 마세요.**
 > 비밀번호·액세스 키·인증 코드는 팀원과 공유하거나 Git/Notion에 적지 않습니다.
 
+## 🔐 구글 로그인 켜기 (v0.5)
+Cognito·Google·DynamoDB 인덱스·API 경로 설정이 필요합니다 → **[`docs/LOGIN.md`](LOGIN.md)** 를 순서대로 따라 하세요.
+
 ## ⚡ Lambda 코드만 다시 올릴 때 (v0.4.1 등)
 1. Lambda → `lobster-api` → 코드 탭 → `index.mjs`를 GitHub `main`의 `backend/index.mjs`로 교체 → **Deploy**
 2. (처음 한 번) 구성 → **일반 구성 → 편집**: 제한 시간 **10초**, 메모리 **256MB** → 저장.

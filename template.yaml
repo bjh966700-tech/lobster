@@ -8,6 +8,14 @@ Parameters:
   WebSocketStageName:
     Type: String
     Default: production
+  CognitoIssuer:
+    Type: String
+    Default: ""
+    Description: (로그인) https://cognito-idp.{region}.amazonaws.com/{userPoolId}
+  CognitoClientId:
+    Type: String
+    Default: ""
+    Description: (로그인) Cognito 앱 클라이언트 ID
   AppUrl:
     Type: String
     Default: ""
@@ -27,8 +35,16 @@ Resources:
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - { AttributeName: id, AttributeType: S }
+        - { AttributeName: ownerId, AttributeType: S }
+        - { AttributeName: createdAt, AttributeType: S }
       KeySchema:
         - { AttributeName: id, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: byOwner   # 로그인한 사용자의 "내 카드" (ownerId 없는 익명 카드는 인덱스에 안 들어감)
+          KeySchema:
+            - { AttributeName: ownerId, KeyType: HASH }
+            - { AttributeName: createdAt, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
 
   MessagesTable:
     Type: AWS::DynamoDB::Table
@@ -66,7 +82,7 @@ Resources:
       CorsConfiguration:
         AllowOrigins: ["*"]
         AllowMethods: [GET, POST, OPTIONS]
-        AllowHeaders: [Content-Type]
+        AllowHeaders: [Content-Type, Authorization]
 
   # ---------------- Lambda (HTTP + WebSocket 공용) ----------------
   LobsterFunction:
@@ -80,6 +96,8 @@ Resources:
           MESSAGES_TABLE: !Ref MessagesTable
           CONNECTIONS_TABLE: !Ref ConnectionsTable
           APP_URL: !Ref AppUrl
+          COGNITO_ISSUER: !Ref CognitoIssuer
+          COGNITO_CLIENT_ID: !Ref CognitoClientId
           WS_ENDPOINT: !Sub "https://${WebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/${WebSocketStageName}"
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref CardsTable }
@@ -99,6 +117,9 @@ Resources:
         GetMessages:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Path: "/cards/{id}/messages", Method: GET }
+        MyCards:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /me/cards, Method: GET }
         Mcp:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Path: /mcp, Method: ANY }

@@ -152,3 +152,64 @@ test("실시간 채팅: 메시지 전달, 접속자, 기록", async () => {
 test("없는 카드의 채팅방은 연결 거부", async () => {
   await assert.rejects(connect("zzzzzzzzzz", "x"), /404/);
 });
+
+// ---------- 로그인 / 내 카드 ----------
+const devToken = (sub, name) => `dev.${sub}.${Buffer.from(name).toString("base64url")}`;
+const authed = (token) => ({ Authorization: `Bearer ${token}` });
+
+test("로그인: 내 카드 목록, 다른 사람 카드는 안 보임, 소유자 정보는 공개 안 됨", async () => {
+  const jy = devToken("jaeyeop", "재엽");
+  const gy = devToken("gayun", "가윤");
+  const mk = (token, title) =>
+    fetch(BASE + "/cards", { method: "POST", headers: { "Content-Type": "application/json", ...authed(token) }, body: JSON.stringify({ title, prompt: "p", answer: "a" }) }).then((r) => r.json());
+  const a1 = await mk(jy, "재엽 카드 1");
+  await sleep(5);
+  const a2 = await mk(jy, "재엽 카드 2");
+  await mk(gy, "가윤 카드");
+  await post("/cards", { title: "익명 카드", prompt: "p", answer: "a" });
+
+  const r = await fetch(BASE + "/me/cards", { headers: authed(jy) });
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  assert.equal(body.user.name, "재엽");
+  assert.deepEqual(body.cards.map((c) => c.id), [a2.id, a1.id]); // 최신순, 내 것만
+
+  const pub = await (await fetch(`${BASE}/cards/${a1.id}`)).json();
+  assert.equal(pub.ownerId, undefined);
+  assert.equal(pub.ownerName, undefined);
+});
+
+test("로그인: 토큰 없음·잘못된 토큰은 401", async () => {
+  const none = await fetch(BASE + "/me/cards");
+  assert.equal(none.status, 401);
+  assert.match((await none.json()).error, /로그인이 필요해요/);
+  const bad = await fetch(BASE + "/cards", { method: "POST", headers: { "Content-Type": "application/json", ...authed("garbage") }, body: JSON.stringify({ prompt: "p", answer: "a" }) });
+  assert.equal(bad.status, 401);
+  assert.match((await bad.json()).error, /만료/);
+});
+
+test("Cognito ID 토큰 검증 (서명·발급자·대상·만료)", async () => {
+  const { generateKeyPairSync, sign } = await import("node:crypto");
+  const { makeCognitoVerifier } = await import("../backend/index.mjs");
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwk = { ...publicKey.export({ format: "jwk" }), kid: "k1", alg: "RS256", use: "sig" };
+  const issuer = "https://cognito-idp.ap-southeast-2.amazonaws.com/ap-southeast-2_TEST";
+  const clientId = "client123";
+  const now = Date.now();
+  const make = (claims, key = privateKey, kid = "k1") => {
+    const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const data = `${enc({ alg: "RS256", kid })}.${enc(claims)}`;
+    return `${data}.${sign("RSA-SHA256", Buffer.from(data), key).toString("base64url")}`;
+  };
+  const good = { iss: issuer, aud: clientId, token_use: "id", sub: "abc", name: "재엽", email: "a@b.c", exp: Math.floor(now / 1000) + 3600 };
+  const verify = makeCognitoVerifier({ issuer, clientId, fetchJwks: async () => ({ keys: [jwk] }), now: () => now });
+
+  assert.deepEqual(await verify(make(good)), { sub: "abc", name: "재엽", email: "a@b.c" });
+  assert.equal(await verify(make({ ...good, aud: "other" })), null);
+  assert.equal(await verify(make({ ...good, iss: issuer + "x" })), null);
+  assert.equal(await verify(make({ ...good, token_use: "access" })), null);
+  assert.equal(await verify(make({ ...good, exp: Math.floor(now / 1000) - 1 })), null);
+  assert.equal(await verify(make(good, generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey)), null); // 다른 키로 서명
+  assert.equal(await verify(make(good, privateKey, "nope")), null);
+  assert.equal(await verify("a.b"), null);
+});

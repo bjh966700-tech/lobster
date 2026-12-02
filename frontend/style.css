@@ -145,3 +145,24 @@ main:has(#card-layout:not([hidden])) { max-width: 1180px; }
 .chat form { border: none; padding: 0; background: none; border-radius: 0; }
 [hidden] { display: none !important; }
 .chat-join { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+/* ---------- 로그인 / 내 카드 ---------- */
+.auth { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.auth #user-box { display: inline-flex; align-items: center; gap: 10px; }
+.auth #user-box[hidden] { display: none; }
+.auth a { color: var(--ink); font-weight: 600; text-decoration: none; }
+button.small { padding: 6px 12px; font-size: 13px; }
+.mine-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.mine-list li {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 16px 18px; display: flex; gap: 12px; align-items: center; justify-content: space-between;
+}
+.mine-list .info { min-width: 0; }
+.mine-list .title { font-weight: 700; color: var(--ink); text-decoration: none; word-break: keep-all; }
+.mine-list .meta-line { color: var(--muted); font-size: 13px; }
+.mine-list .actions { display: flex; gap: 8px; flex-shrink: 0; }
+@media (max-width: 600px) {
+  .tagline { display: none; }
+  .top { flex-wrap: wrap; }
+  .mine-list li { flex-direction: column; align-items: stretch; }
+}

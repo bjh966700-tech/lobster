@@ -1,5 +1,6 @@
-// 바톤 프론트엔드 (Sprint 1)
-// - ?id= 가 없으면 카드 작성 화면, 있으면 카드 보기 화면
+// 바톤 프론트엔드
+// - ?id= 가 없으면 카드 작성 화면, 있으면 카드 보기 화면, ?view=mine 이면 내 카드 목록
+// - 로그인: Amazon Cognito + 구글 (Authorization Code + PKCE, 라이브러리 없음)
 (() => {
   const API = (window.LOBSTER_API_URL || "").replace(/\/+$/, "");
   const $ = (id) => document.getElementById(id);
@@ -50,15 +51,157 @@
     return u.toString();
   }
 
+  // ---------- 로그인 (Cognito 관리형 로그인 → 구글) ----------
+  // config.js: window.LOBSTER_AUTH = { domain: "https://….auth.{region}.amazoncognito.com", clientId: "…" }
+  //            로컬 시험: window.LOBSTER_AUTH = { dev: true } (이름만 입력하는 가짜 로그인)
+  const auth = (() => {
+    const cfg = window.LOBSTER_AUTH || null;
+    const enabled = !!(cfg && (cfg.dev || (cfg.domain && cfg.clientId && !String(cfg.clientId).includes("YOUR"))));
+    const domain = cfg && cfg.domain ? cfg.domain.replace(/\/+$/, "") : "";
+    const redirectUri = location.origin + location.pathname; // Cognito "허용된 콜백 URL"과 정확히 같아야 함
+    const KEY = "baton-auth";
+    const ls = {
+      get() { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } },
+      set(v) { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch { /* 무시 */ } },
+    };
+    const ss = {
+      get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
+      set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* 무시 */ } },
+      del(k) { try { sessionStorage.removeItem(k); } catch { /* 무시 */ } },
+    };
+    const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const randomStr = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+    function decode(jwt) {
+      try {
+        const b = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+        const json = decodeURIComponent(atob(b).split("").map((c) => "%" + c.charCodeAt(0).toString(16).padStart(2, "0")).join(""));
+        return JSON.parse(json);
+      } catch { return {}; }
+    }
+    function save(tokens, prev) {
+      const claims = decode(tokens.id_token);
+      ls.set({
+        idToken: tokens.id_token,
+        refreshToken: tokens.refresh_token || (prev && prev.refreshToken) || "",
+        exp: (claims.exp || 0) * 1000,
+        name: claims.name || claims.email || "나",
+        email: claims.email || "",
+      });
+    }
+    async function tokenRequest(params) {
+      const res = await fetch(`${domain}/oauth2/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: cfg.clientId, ...params }),
+      });
+      if (!res.ok) throw new Error("로그인 토큰을 받지 못했어요 (" + res.status + ")");
+      return res.json();
+    }
+
+    return {
+      enabled,
+      user() { const s = ls.get(); return s ? { name: s.name, email: s.email } : null; },
+
+      async login() {
+        ss.set("baton-return", location.href);
+        if (cfg.dev) {
+          const name = (prompt("로컬 시험용 로그인입니다. 이름을 입력하세요.", "재엽") || "").trim();
+          if (!name) return;
+          const sub = name.replace(/[^A-Za-z0-9]/g, "").slice(0, 20) || "u" + Math.abs([...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7));
+          const token = `dev.${sub}.${b64url(new TextEncoder().encode(name))}`;
+          ls.set({ idToken: token, refreshToken: "", exp: Date.now() + 86400000, name, email: "" });
+          return location.reload();
+        }
+        const verifier = randomStr(48);
+        const state = randomStr(16);
+        const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+        ss.set("baton-pkce", verifier);
+        ss.set("baton-state", state);
+        const q = new URLSearchParams({
+          response_type: "code",
+          client_id: cfg.clientId,
+          redirect_uri: redirectUri,
+          scope: "openid email profile",
+          identity_provider: "Google", // Cognito 로그인 화면을 건너뛰고 바로 구글로
+          code_challenge_method: "S256",
+          code_challenge: challenge,
+          state,
+        });
+        location.assign(`${domain}/oauth2/authorize?${q}`);
+      },
+
+      // 구글 → Cognito → 우리 화면으로 돌아왔을 때 (?code=…&state=…)
+      async handleRedirect() {
+        const q = new URLSearchParams(location.search);
+        if (!enabled || cfg.dev || !(q.has("code") || q.has("error"))) return false;
+        const back = ss.get("baton-return") || redirectUri;
+        const verifier = ss.get("baton-pkce");
+        const okState = q.get("state") && q.get("state") === ss.get("baton-state");
+        ss.del("baton-pkce"); ss.del("baton-state"); ss.del("baton-return");
+        history.replaceState(null, "", back);
+        if (q.has("error")) { toast("로그인을 취소했거나 실패했어요"); return true; }
+        if (!okState || !verifier) { toast("로그인 확인에 실패했어요. 다시 시도해 주세요"); return true; }
+        try {
+          save(await tokenRequest({ grant_type: "authorization_code", code: q.get("code"), redirect_uri: redirectUri, code_verifier: verifier }));
+          toast(`${auth.user().name} 님, 로그인했어요`);
+        } catch (ex) {
+          console.error(ex);
+          toast("로그인에 실패했어요. 잠시 후 다시 시도해 주세요");
+        }
+        return true;
+      },
+
+      // API 호출에 붙일 ID 토큰 (만료 1분 전이면 새로 받음)
+      async token() {
+        const s = ls.get();
+        if (!s) return null;
+        if (cfg && cfg.dev) return s.idToken;
+        if (Date.now() < s.exp - 60000) return s.idToken;
+        if (!s.refreshToken) { ls.set(null); return null; }
+        try {
+          save(await tokenRequest({ grant_type: "refresh_token", refresh_token: s.refreshToken }), s);
+          return ls.get().idToken;
+        } catch {
+          ls.set(null);
+          toast("로그인이 만료됐어요. 다시 로그인해 주세요");
+          return null;
+        }
+      },
+
+      logout() {
+        ls.set(null);
+        if (cfg.dev) return location.assign(redirectUri);
+        const q = new URLSearchParams({ client_id: cfg.clientId, logout_uri: redirectUri });
+        location.assign(`${domain}/logout?${q}`);
+      },
+    };
+  })();
+
+  function initAuthUi() {
+    if (!auth.enabled) return;
+    $("auth").hidden = false;
+    const u = auth.user();
+    $("login-btn").hidden = !!u;
+    $("user-box").hidden = !u;
+    if (u) $("user-name").textContent = u.name;
+    $("login-btn").addEventListener("click", () => auth.login());
+    $("logout-btn").addEventListener("click", () => auth.logout());
+  }
+
   async function api(path, options = {}) {
     if (!API || API.includes("YOUR-API-ID")) {
       throw new Error("API 주소가 설정되지 않았습니다. config.js를 확인해 주세요.");
     }
+    const token = auth.enabled ? await auth.token() : null;
     let res;
     try {
       res = await fetch(API + path, {
         ...options,
-        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options.headers || {}),
+        },
       });
     } catch {
       throw new Error("서버에 연결할 수 없습니다. 인터넷 연결이나 API 주소를 확인해 주세요.");
@@ -75,6 +218,9 @@
     const form = $("card-form");
     const err = $("form-error");
     const btn = $("submit-btn");
+    const u = auth.enabled && auth.user();
+    if (u && !form.elements.author.value) form.elements.author.value = u.name.slice(0, 40);
+    if (u) $("submit-btn").title = "로그인 상태라 '내 카드'에도 저장돼요";
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -92,7 +238,9 @@
         $("open-card").href = url;
         form.hidden = true;
         $("created").hidden = false;
-        if (await copyText(url)) toast("공유 링크를 복사했어요");
+        const saved = auth.enabled && auth.user() ? " · 내 카드에도 저장됐어요" : "";
+        if (await copyText(url)) toast("공유 링크를 복사했어요" + saved);
+        else if (saved) toast(saved.slice(3));
       } catch (ex) {
         showError(ex.message);
       } finally {
@@ -356,10 +504,67 @@
     else $("chat-name").focus({ preventScroll: true });
   }
 
+  // ---------- 내 카드 ----------
+  async function initMine() {
+    $("mine-view").hidden = false;
+    document.title = "내 카드 — 바톤";
+    const loading = $("mine-loading");
+    if (!auth.enabled) {
+      loading.hidden = true;
+      $("mine-error").textContent = "이 사이트에는 아직 로그인이 설정되지 않았어요.";
+      $("mine-error").hidden = false;
+      return;
+    }
+    if (!auth.user()) {
+      loading.hidden = true;
+      $("mine-login").hidden = false;
+      $("mine-login-btn").addEventListener("click", () => auth.login());
+      return;
+    }
+    try {
+      const { cards } = await api("/me/cards");
+      loading.hidden = true;
+      if (!cards.length) { $("mine-empty").hidden = false; return; }
+      const list = $("mine-list");
+      for (const c of cards) {
+        const li = document.createElement("li");
+        const info = document.createElement("div");
+        info.className = "info";
+        const a = document.createElement("a");
+        a.className = "title";
+        a.href = cardUrl(c.id);
+        a.textContent = c.title;
+        const meta = document.createElement("div");
+        meta.className = "meta-line";
+        meta.textContent = `${c.aiTool || "AI"} · ${new Date(c.createdAt).toLocaleString("ko-KR")}` + (c.memo ? ` · ${c.memo.slice(0, 40)}${c.memo.length > 40 ? "…" : ""}` : "");
+        info.append(a, meta);
+        const actions = document.createElement("div");
+        actions.className = "actions";
+        const copy = document.createElement("button");
+        copy.className = "ghost small";
+        copy.textContent = "🔗 링크 복사";
+        copy.addEventListener("click", async () => toast((await copyText(cardUrl(c.id))) ? "링크를 복사했어요" : "복사에 실패했어요"));
+        actions.append(copy);
+        li.append(info, actions);
+        list.append(li);
+      }
+    } catch (ex) {
+      loading.hidden = true;
+      $("mine-error").textContent = ex.message;
+      $("mine-error").hidden = false;
+    }
+  }
+
   // ---------- 시작 ----------
-  const id = new URLSearchParams(location.search).get("id");
-  if (id) initView(id);
-  else initCreate();
+  (async () => {
+    await auth.handleRedirect(); // 구글 로그인에서 돌아온 경우 토큰 받기
+    initAuthUi();
+    const params = new URLSearchParams(location.search);
+    const id = params.get("id");
+    if (id) initView(id);
+    else if (params.get("view") === "mine") initMine();
+    else initCreate();
+  })();
 
   // 로컬 시험용으로 노출
   window.__lobster = { buildAiText };

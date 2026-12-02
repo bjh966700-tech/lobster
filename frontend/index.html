@@ -14,6 +14,14 @@
   <header class="top">
     <a href="./" class="brand">🏃 바톤</a>
     <span class="tagline">AI 대화, 맥락째로 이어 달리기</span>
+    <nav id="auth" class="auth" hidden>
+      <button id="login-btn" class="ghost small" hidden>구글로 로그인</button>
+      <span id="user-box" hidden>
+        <a href="./?view=mine" id="mine-link">📂 내 카드</a>
+        <span id="user-name" class="muted"></span>
+        <button id="logout-btn" class="ghost small">로그아웃</button>
+      </span>
+    </nav>
   </header>
 
   <main>
@@ -67,6 +75,20 @@
           <button id="new-card" class="ghost">새 카드 만들기</button>
         </p>
       </div>
+    </section>
+
+    <!-- 내 카드 (로그인 필요) -->
+    <section id="mine-view" hidden>
+      <h1>📂 내가 만든 카드</h1>
+      <p class="sub">구글로 로그인한 상태에서 만든 카드가 최신순으로 보여요. (로그인 전에 만든 카드는 나오지 않아요)</p>
+      <p id="mine-loading" class="muted">불러오는 중…</p>
+      <p id="mine-error" class="error" hidden></p>
+      <div id="mine-login" class="created" hidden>
+        <p>내 카드를 보려면 로그인해 주세요.</p>
+        <button id="mine-login-btn" class="primary">구글로 로그인</button>
+      </div>
+      <p id="mine-empty" class="muted" hidden>아직 만든 카드가 없어요. <a href="./">카드 만들러 가기 →</a></p>
+      <ul id="mine-list" class="mine-list"></ul>
     </section>
 
     <!-- 카드 보기 -->

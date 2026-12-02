@@ -1,6 +1,6 @@
 # 🏃 바톤 API 명세서
 
-> 버전: v0.4 (Sprint 2: MCP 서버 + 오류 문구 수정) · 최종 수정: 2026-12-02 · 배포 리전: 시드니 `ap-southeast-2`
+> 버전: v0.5 (MCP 서버 + 구글 로그인·내 카드) · 최종 수정: 2026-12-02 · 배포 리전: 시드니 `ap-southeast-2`
 > 구현: `backend/index.mjs` (Lambda 1개가 HTTP와 WebSocket을 모두 처리)
 > 자동 시험: `npm test` (`tests/smoke.test.mjs`)
 
@@ -20,6 +20,7 @@
 | HTTP | `POST` | `/cards` | 카드 만들기 | `201 { id }` |
 | HTTP | `GET` | `/cards/{id}` | 카드 보기 | `200 Card` |
 | HTTP | `GET` | `/cards/{id}/messages` | 채팅 기록(최근 100개) | `200 { messages }` |
+| HTTP | `GET` | `/me/cards` | 내가 만든 카드 목록 (로그인 필요) | `200 { user, cards }` |
 | MCP | `POST` | `/mcp` | AI 앱용 MCP 서버 (도구 4개, 7장) | JSON-RPC 응답 |
 | WS | 연결 | `?cardId=&name=` | 카드 채팅방 입장 | 연결 |
 | WS | 보내기 | `{"type":"hello"}` | 접속자 목록 요청 | `presence` 수신 |
@@ -28,9 +29,10 @@
 
 공통 규칙
 - 요청·응답 본문은 **JSON (UTF-8)**.
-- 인증 없음 (Sprint 1). 카드 ID를 아는 사람은 누구나 카드와 채팅을 볼 수 있음 → **카드 ID가 사실상 비밀 링크** 역할.
+- 로그인은 **선택** (v0.5~). 카드 보기·채팅·MCP는 로그인 없이 그대로이고, 카드 ID를 아는 사람은 누구나 카드와 채팅을 볼 수 있음 → **카드 ID가 사실상 비밀 링크** 역할.
+- 로그인한 경우 요청에 `Authorization: Bearer {Cognito ID 토큰}`을 붙인다. 서버가 서명·발급자·대상(앱 클라이언트 ID)·만료를 검증 (8장).
 - 오류 응답 형식은 항상 `{ "error": "사용자에게 보여 줄 한국어 문장" }`.
-- CORS: `Access-Control-Allow-Origin: *` (환경 변수 `ALLOW_ORIGIN`으로 좁힐 수 있음), 메서드 `GET, POST, OPTIONS`, 헤더 `Content-Type`.
+- CORS: `Access-Control-Allow-Origin: *` (환경 변수 `ALLOW_ORIGIN`으로 좁힐 수 있음), 메서드 `GET, POST, OPTIONS`, 헤더 `Content-Type, Authorization`.
 - ID 형식: 영문 대소문자+숫자 6~20자 (`^[A-Za-z0-9]{6,20}$`). 생성 시 10자, 헷갈리는 문자(0/O/1/l/I) 제외.
 
 ---
@@ -48,6 +50,8 @@
 | `aiTool` | string | 선택 | ≤ 40자 | 사용한 AI (ChatGPT, Claude, Gemini, Kiro, Copilot, 기타) |
 | `author` | string | 선택 | ≤ 40자 | 작성자 이름 |
 | `createdAt` | string | 서버 생성 | ISO 8601 | 생성 시각 (UTC) |
+| `ownerId` | string | 서버 생성 | | 로그인해서 만든 경우 Cognito 사용자 `sub`. **공개 응답에는 안 나감**. GSI `byOwner`(파티션 `ownerId`, 정렬 `createdAt`) |
+| `ownerName` | string | 서버 생성 | ≤ 40자 | 로그인 사용자 이름. 공개 응답에는 안 나감 |
 
 모든 문자열은 앞뒤 공백을 제거한 뒤 검사합니다. DynamoDB 항목 최대 크기(400KB) 안에 들어가도록 제한을 두었습니다.
 
@@ -96,6 +100,7 @@
 | `400` | `{ "error": "프롬프트를 입력해 주세요." }` / `"AI 답변을 입력해 주세요."` | 필수 값 누락 (받침에 맞춰 조사 자동 선택) |
 | `400` | `{ "error": "메모는 2,000자 이하로 입력해 주세요." }` | 길이 초과 |
 | `400` | `{ "error": "작성자 값이 올바르지 않습니다." }` | 문자열이 아닌 값 |
+| `401` | `{ "error": "로그인이 만료됐어요. 다시 로그인해 주세요." }` | `Authorization` 헤더가 있는데 토큰이 틀리거나 만료됨 (헤더가 없으면 익명 카드로 정상 생성) |
 | `500` | `{ "error": "서버 오류가 발생했습니다. ..." }` | 서버 오류 (CloudWatch 로그 확인) |
 
 공유 링크 = 프론트 주소 + `?id={id}` (예: `https://main.d2byt69swcwe5a.amplifyapp.com/?id=yiauqUGbJP`)
@@ -104,7 +109,7 @@
 
 | 상태 | 본문 |
 |---|---|
-| `200` | Card 객체 전체 |
+| `200` | Card 객체 (`ownerId`, `ownerName` 제외) |
 | `404` | `{ "error": "카드를 찾을 수 없습니다. 링크를 다시 확인해 주세요." }` — 카드가 없거나 ID 형식이 틀림 (예: `/cards/nope`) |
 
 ### 2.3 `GET /cards/{id}/messages` — 채팅 기록
@@ -115,6 +120,14 @@
 |---|---|
 | `200` | `{ "messages": [Message, ...] }` |
 | `404` | `{ "error": "카드를 찾을 수 없습니다." }` — 카드가 없거나 ID 형식이 틀림 |
+
+### 2.3.1 `GET /me/cards` — 내 카드 (로그인 필요)
+로그인한 상태로 만든 카드를 **최신순 최대 100개** 돌려줍니다. 로그인 전에 만든 카드나 MCP로 만든 카드는 나오지 않습니다.
+
+| 상태 | 본문 |
+|---|---|
+| `200` | `{ "user": { "name": "변재엽", "email": "…" }, "cards": [ { "id", "title", "aiTool", "memo", "createdAt" }, … ] }` |
+| `401` | `{ "error": "로그인이 필요해요. 구글로 로그인해 주세요." }` — 토큰 없음·틀림·만료 |
 
 ### 2.4 `OPTIONS *`
 CORS 사전 요청. 배포본에서는 API Gateway의 CORS 설정이 직접 `204`로 응답합니다 (Lambda까지 오지 않음).
@@ -245,6 +258,15 @@ curl -X POST $MCP -H "$H" \
 
 ---
 
+## 8. 로그인 (Amazon Cognito + Google)
+
+- 화면: Cognito 관리형 로그인으로 **Authorization Code + PKCE** (`identity_provider=Google`로 바로 구글 화면). 라이브러리 없이 `frontend/app.js`의 `auth`에 구현. 토큰은 브라우저 `localStorage`(`baton-auth`)에 저장, 만료 1분 전 refresh 토큰으로 갱신
+- 서버: `makeCognitoVerifier` — `{COGNITO_ISSUER}/.well-known/jwks.json` 공개키로 **RS256 서명**을 검증하고 `iss`, `aud`(앱 클라이언트 ID), `token_use === "id"`, `exp`를 확인. 외부 패키지 없음(`node:crypto`)
+- 로컬(`npm run dev`): 구글 대신 이름만 입력하는 시험용 로그인. 토큰 형식 `dev.{sub}.{base64url 이름}` — **로컬 서버에서만** 받아들임
+- 설정 절차: [`docs/LOGIN.md`](LOGIN.md)
+
+---
+
 ## 4. 환경 변수 (Lambda)
 
 | 이름 | 예 | 설명 |
@@ -254,6 +276,8 @@ curl -X POST $MCP -H "$H" \
 | `CONNECTIONS_TABLE` | `lobster-connections` | 접속 테이블 (GSI `byCard` 필수) |
 | `APP_URL` | `https://main.d2byt69swcwe5a.amplifyapp.com` | (MCP) 공유 링크를 만들 화면 주소. 없으면 링크 대신 ID만 알려 줌 |
 | `WS_ENDPOINT` | `https://tau0dq4z3l.execute-api.ap-southeast-2.amazonaws.com/production` | (MCP) `post_message`를 접속 중인 사람에게 실시간 전달할 WebSocket 관리 주소. **`wss://`가 아니라 `https://`**. 없으면 저장만 되고 새로고침해야 보임 |
+| `COGNITO_ISSUER` | `https://cognito-idp.ap-southeast-2.amazonaws.com/ap-southeast-2_XXXX` | (로그인) 토큰 발급자. 없으면 로그인 기능 꺼짐(모든 토큰 거부) |
+| `COGNITO_CLIENT_ID` | `1abc…` | (로그인) 앱 클라이언트 ID — 토큰의 `aud`와 비교 |
 | `ALLOW_ORIGIN` | `https://main.d2byt69swcwe5a.amplifyapp.com` | (선택) CORS 허용 주소. 기본 `*` (현재 배포본은 미설정) |
 
 Lambda 실행 역할에 필요한 권한: 세 테이블의 `PutItem/GetItem/DeleteItem/Query`(GSI 포함), `execute-api:ManageConnections`. (현재 배포본은 자동 생성된 `PowerUserRole`을 쓰고 있어 이보다 넓음 → Sprint 2에 최소 권한으로 교체 예정)
@@ -265,12 +289,12 @@ Lambda 실행 역할에 필요한 권한: 세 테이블의 `PutItem/GetItem/Dele
 |---|---|---|
 | v0.1 | 2026-11-25 | 카드 생성·조회 |
 | v0.2 | 2026-11-25 | 실시간 팀 채팅(WebSocket), 채팅 기록 API, Lambda 단일 파일(`index.mjs`)로 통합, 런타임 Node.js 24.x |
+| v0.5 | 2026-12-02 | **구글 로그인(Cognito) + 내 카드** `GET /me/cards`, 카드에 `ownerId` 저장(공개 응답에서는 제외), CORS 헤더 `Authorization` 추가. 설정 방법은 `docs/LOGIN.md` |
 | v0.4.1 | 2026-12-02 | MCP `create_card` 중복 방지(내용 기반 ID). 배포본에서 첫 호출이 502로 끊겨 카드 생성 여부를 알 수 없던 문제 대응 |
 | v0.4 | 2026-12-02 | **MCP 서버(`POST /mcp`)** 추가, 오류 문구 조사 수정("프롬프트를"), ID 형식이 틀린 링크도 "카드를 찾을 수 없습니다" 안내 |
 | v0.3 | 2026-11-25 | 시드니 배포 주소 반영, 한눈에 보기 표·호출 예 추가, 배포본에서 실제 확인한 응답(ID 형식 오류, 미등록 경로, CORS) 명시 |
 
 ## 6. 다음 버전에서 바뀔 수 있는 부분 (예정)
-- 로그인 도입 시 `Authorization` 헤더와 작성자·권한 필드 추가
 - 팀 공간(`/teams/{teamId}/cards`) 추가
 - `POST /cards/{id}/ask` — Amazon Bedrock으로 카드 맥락을 넣어 AI에게 이어서 질문 (응답을 채팅에 `type: "ai"` 메시지로 공유)
 - MCP: 팀 공간이 생기면 `list_cards(teamId)`, `search_cards(query)` 추가 (지금은 카드 목록이 공개되면 안 돼서 제외)

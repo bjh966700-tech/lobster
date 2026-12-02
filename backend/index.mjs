@@ -5,6 +5,7 @@
 //   POST /cards                 카드 생성 → { id }
 //   GET  /cards/{id}            카드 조회
 //   GET  /cards/{id}/messages   채팅 기록 (최근 100개)
+//   GET  /me/cards              내가 만든 카드 목록 (구글 로그인 필요, Authorization: Bearer {Cognito ID 토큰})
 //   POST /mcp                   MCP 서버 (Streamable HTTP, JSON 응답) — AI가 카드·채팅을 직접 읽고 쓰기
 //
 // WebSocket API (API Gateway WebSocket API)
@@ -19,11 +20,13 @@
 //   { type: "presence", online: 2, names: ["재엽", "가윤"] }
 //
 // 환경 변수: CARDS_TABLE, MESSAGES_TABLE, CONNECTIONS_TABLE
+//            (선택) COGNITO_ISSUER     https://cognito-idp.{region}.amazonaws.com/{userPoolId} — 로그인(구글) 사용 시
+//            (선택) COGNITO_CLIENT_ID  Cognito 앱 클라이언트 ID
 //            (선택) APP_URL      화면 주소 — MCP가 공유 링크를 만들 때 사용
 //            (선택) WS_ENDPOINT  https://{wsApiId}.execute-api.{region}.amazonaws.com/{stage}
 //                                — MCP로 보낸 채팅을 접속 중인 사람에게 실시간 전달할 때 사용
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, verify as verifySignature } from "node:crypto";
 
 // ---------------- 공통 ----------------
 const CARD_LIMITS = { title: 120, prompt: 30000, answer: 60000, memo: 2000, aiTool: 40, author: 40 };
@@ -95,8 +98,49 @@ function bodyText(event) {
   return event.isBase64Encoded ? Buffer.from(event.body || "", "base64").toString("utf8") : event.body || "";
 }
 
+// ---------------- 로그인 (Cognito ID 토큰 검증) ----------------
+// 외부 패키지 없이 RS256 JWT를 직접 검증한다. 공개키(JWKS)는 Cognito에서 받아 캐시.
+const b64urlJson = (part) => JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+
+export function makeCognitoVerifier({ issuer, clientId, fetchJwks, now = () => Date.now() }) {
+  const iss = issuer.replace(/\/+$/, "");
+  let keys = null;
+  let loadedAt = 0;
+  const getKeys = async (force) => {
+    if (!keys || force || now() - loadedAt > 6 * 60 * 60 * 1000) {
+      const jwks = await (fetchJwks ? fetchJwks() : fetch(`${iss}/.well-known/jwks.json`).then((r) => r.json()));
+      keys = new Map((jwks.keys || []).map((k) => [k.kid, createPublicKey({ key: k, format: "jwk" })]));
+      loadedAt = now();
+    }
+    return keys;
+  };
+  return async function verifyToken(token) {
+    const parts = String(token || "").split(".");
+    if (parts.length !== 3) return null;
+    let header, claims;
+    try { header = b64urlJson(parts[0]); claims = b64urlJson(parts[1]); } catch { return null; }
+    if (header.alg !== "RS256") return null;
+    let key = (await getKeys()).get(header.kid);
+    if (!key) key = (await getKeys(true)).get(header.kid); // 키 교체 대비
+    if (!key) return null;
+    const ok = verifySignature("RSA-SHA256", Buffer.from(`${parts[0]}.${parts[1]}`), key, Buffer.from(parts[2], "base64url"));
+    if (!ok) return null;
+    if (claims.iss !== iss || claims.token_use !== "id" || claims.aud !== clientId) return null;
+    if (typeof claims.exp !== "number" || claims.exp * 1000 < now()) return null;
+    return { sub: claims.sub, name: String(claims.name || claims.email || "").slice(0, 40), email: claims.email || "" };
+  };
+}
+
+// 로컬 시험용: "dev.{sub}.{base64url 이름}" 형식 토큰을 그대로 믿는다 (local/server.mjs에서만 사용)
+export async function devVerifyToken(token) {
+  const m = String(token || "").match(/^dev\.([A-Za-z0-9_-]{1,40})\.([A-Za-z0-9_-]*)$/);
+  if (!m) return null;
+  const name = Buffer.from(m[2], "base64url").toString("utf8").slice(0, 40);
+  return { sub: m[1], name, email: "" };
+}
+
 // ---------------- MCP 정의 ----------------
-const SERVER_VERSION = "0.4.1";
+const SERVER_VERSION = "0.5.0";
 // 앞쪽이 기본값. 클라이언트가 요청한 버전이 목록에 있으면 그대로 맞춘다.
 const MCP_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MCP_INSTRUCTIONS =
@@ -214,10 +258,10 @@ function formatMessages(messages, heading) {
 // store: putCard, getCard, putMessage, listMessages, putConnection, getConnection,
 //        deleteConnection, listConnections(cardId)
 // send(connectionId, data, event) → 연결이 끊겼으면 false
-export function makeApp({ store, send }) {
+export function makeApp({ store, send, verifyToken = async () => null }) {
   const CORS = {
     "Access-Control-Allow-Origin": process.env.ALLOW_ORIGIN || "*",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
   };
   const res = (statusCode, data) => ({
@@ -226,6 +270,20 @@ export function makeApp({ store, send }) {
     body: JSON.stringify(data),
   });
 
+  // 공개 응답에서 로그인 정보(소유자 ID)는 뺀다
+  const publicCard = ({ ownerId, ownerName, ...card }) => card;
+  const AUTH_EXPIRED = "로그인이 만료됐어요. 다시 로그인해 주세요.";
+
+  // Authorization 헤더 → { user } (없으면 user: null, 있는데 틀리면 invalid: true)
+  async function readUser(event) {
+    const h = event.headers || {};
+    const raw = h.authorization || h.Authorization || "";
+    const token = raw.replace(/^Bearer\s+/i, "").trim();
+    if (!token) return { user: null };
+    const user = await verifyToken(token).catch((err) => { console.error("token verify error", err); return null; });
+    return user ? { user } : { user: null, invalid: true };
+  }
+
   // ---- HTTP ----
   async function http(event) {
     const method = event.requestContext?.http?.method || event.httpMethod;
@@ -233,14 +291,27 @@ export function makeApp({ store, send }) {
     try {
       if (method === "OPTIONS") return res(204, {});
 
+      if (method === "GET" && /\/me\/cards\/?$/.test(path)) {
+        const { user } = await readUser(event);
+        if (!user) return res(401, { error: "로그인이 필요해요. 구글로 로그인해 주세요." });
+        const cards = await store.listCardsByOwner(user.sub, 100);
+        return res(200, {
+          user: { name: user.name, email: user.email },
+          cards: cards.map((c) => ({ id: c.id, title: c.title, aiTool: c.aiTool, memo: c.memo, createdAt: c.createdAt })),
+        });
+      }
+
       if (method === "POST" && /\/cards\/?$/.test(path)) {
         const body = parseJson(bodyText(event));
         if (body === undefined) return res(400, { error: "JSON 형식이 올바르지 않습니다." });
         const { card, error } = validateCard(body);
         if (error) return res(400, { error });
+        const { user, invalid } = await readUser(event);
+        if (invalid) return res(401, { error: AUTH_EXPIRED });
         const item = { id: newId(), ...card, createdAt: new Date().toISOString() };
+        if (user) Object.assign(item, { ownerId: user.sub, ownerName: user.name });
         await store.putCard(item);
-        console.log("card created", item.id);
+        console.log("card created", item.id, user ? "by user" : "anonymous");
         return res(201, { id: item.id });
       }
 
@@ -261,7 +332,7 @@ export function makeApp({ store, send }) {
       if (method === "GET" && m) {
         const item = ID_RE.test(m[1]) ? await store.getCard(m[1]) : undefined;
         if (!item) return res(404, { error: "카드를 찾을 수 없습니다. 링크를 다시 확인해 주세요." });
-        return res(200, item);
+        return res(200, publicCard(item));
       }
 
       return res(404, { error: "지원하지 않는 요청입니다." });
@@ -491,6 +562,17 @@ async function getAwsApp() {
       }));
       return (out.Items || []).reverse();
     },
+    listCardsByOwner: async (ownerId, limit) => {
+      const out = await doc.send(new QueryCommand({
+        TableName: CARDS,
+        IndexName: "byOwner",
+        KeyConditionExpression: "ownerId = :o",
+        ExpressionAttributeValues: { ":o": ownerId },
+        ScanIndexForward: false, // 최신 카드부터
+        Limit: limit,
+      }));
+      return out.Items || [];
+    },
     putConnection: (Item) => doc.send(new PutCommand({ TableName: CONNS, Item })),
     getConnection: async (connectionId) => (await doc.send(new GetCommand({ TableName: CONNS, Key: { connectionId } }))).Item,
     deleteConnection: (connectionId) => doc.send(new DeleteCommand({ TableName: CONNS, Key: { connectionId } })),
@@ -527,7 +609,10 @@ async function getAwsApp() {
     }
   }
 
-  awsApp = makeApp({ store, send });
+  const issuer = process.env.COGNITO_ISSUER;
+  const clientId = process.env.COGNITO_CLIENT_ID;
+  const verifyToken = issuer && clientId ? makeCognitoVerifier({ issuer, clientId }) : undefined;
+  awsApp = makeApp({ store, send, verifyToken });
   return awsApp;
 }
 
