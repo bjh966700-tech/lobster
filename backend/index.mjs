@@ -23,7 +23,7 @@
 //            (선택) WS_ENDPOINT  https://{wsApiId}.execute-api.{region}.amazonaws.com/{stage}
 //                                — MCP로 보낸 채팅을 접속 중인 사람에게 실시간 전달할 때 사용
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 // ---------------- 공통 ----------------
 const CARD_LIMITS = { title: 120, prompt: 30000, answer: 60000, memo: 2000, aiTool: 40, author: 40 };
@@ -35,6 +35,14 @@ const HISTORY_LIMIT = 100;
 const CONNECTION_TTL_SEC = 2 * 60 * 60; // 끊긴 연결 기록은 2시간 뒤 자동 삭제(DynamoDB TTL)
 const ID_CHARS = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ID_RE = /^[A-Za-z0-9]{6,20}$/;
+
+// 같은 내용이면 항상 같은 ID (MCP 카드 만들기 재시도 시 중복 방지)
+export function contentId(card, len = 10) {
+  const hash = createHash("sha256").update(JSON.stringify(Object.keys(CARD_LIMITS).map((k) => card[k] ?? ""))).digest();
+  let id = "";
+  for (let i = 0; i < len; i++) id += ID_CHARS[hash[i] % ID_CHARS.length];
+  return id;
+}
 
 // 받침 유무에 따라 조사 고르기: josa("프롬프트", "을", "를") → "프롬프트를"
 // 한글이 아니면(예: "AI") 받침 없음으로 본다.
@@ -88,7 +96,7 @@ function bodyText(event) {
 }
 
 // ---------------- MCP 정의 ----------------
-const SERVER_VERSION = "0.4.0";
+const SERVER_VERSION = "0.4.1";
 // 앞쪽이 기본값. 클라이언트가 요청한 버전이 목록에 있으면 그대로 맞춘다.
 const MCP_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MCP_INSTRUCTIONS =
@@ -141,7 +149,7 @@ const MCP_TOOLS = [
   {
     name: "create_card",
     title: "카드 만들기",
-    description: "AI와 나눈 대화를 바톤 카드로 저장하고 공유 링크를 돌려줍니다. 사용자가 요청했을 때만 사용하세요.",
+    description: "AI와 나눈 대화를 바톤 카드로 저장하고 공유 링크를 돌려줍니다. 사용자가 요청했을 때만 사용하세요. 같은 내용으로 다시 호출하면 새 카드를 만들지 않고 기존 카드를 돌려주므로, 오류로 결과를 못 받았다면 같은 내용 그대로 다시 호출해도 안전합니다.",
     inputSchema: {
       type: "object",
       properties: {
@@ -372,11 +380,17 @@ export function makeApp({ store, send }) {
     async create_card(args) {
       const { card, error } = validateCard(args);
       if (error) throw new ToolError(error);
-      const item = { id: newId(), ...card, createdAt: new Date().toISOString() };
-      await store.putCard(item);
-      console.log("card created", item.id, "via mcp");
+      // 응답이 중간에 끊겨(예: 502) AI가 다시 시도해도 카드가 두 개 생기지 않도록, 내용으로 ID를 정한다
+      const id = contentId(card);
+      const existing = await store.getCard(id);
+      const item = existing || { id, ...card, createdAt: new Date().toISOString() };
+      if (!existing) {
+        await store.putCard(item);
+        console.log("card created", item.id, "via mcp");
+      }
       const link = shareLink(item.id);
-      return `카드를 만들었어요.\n- 제목: ${item.title}\n- 카드 ID: ${item.id}` + (link ? `\n- 공유 링크: ${link}` : "");
+      return (existing ? "같은 내용의 카드가 이미 있어서 새로 만들지 않았어요." : "카드를 만들었어요.") +
+        `\n- 제목: ${item.title}\n- 카드 ID: ${item.id}` + (link ? `\n- 공유 링크: ${link}` : "");
     },
   };
 

@@ -14,6 +14,11 @@
 > 시작 전에 Billing 콘솔에서 Free plan 여부, 남은 크레딧, 만료일을 확인하세요. 무료로 안 되면 **교수님께 알리고 유료로 바꾸지 마세요.**
 > 비밀번호·액세스 키·인증 코드는 팀원과 공유하거나 Git/Notion에 적지 않습니다.
 
+## ⚡ Lambda 코드만 다시 올릴 때 (v0.4.1 등)
+1. Lambda → `lobster-api` → 코드 탭 → `index.mjs`를 GitHub `main`의 `backend/index.mjs`로 교체 → **Deploy**
+2. (처음 한 번) 구성 → **일반 구성 → 편집**: 제한 시간 **10초**, 메모리 **256MB** → 저장.
+   콘솔 기본값(3초, 128MB)이면 한동안 안 쓰다가 처음 호출할 때(콜드 스타트) 3초를 넘겨 **502 Bad Gateway**가 날 수 있음 (SAM 템플릿은 10초·256MB로 설정돼 있음)
+
 ## ⚡ 이미 배포한 상태에서 Sprint 2 업데이트 (MCP + 오류 문구 수정) — 콘솔 10분
 
 > 화면(Amplify)은 `main`에 push하면 자동 배포되지만, **Lambda 코드와 API 경로는 자동으로 안 바뀝니다.** 아래를 한 번 해 주세요. (시드니 리전 확인)
@@ -74,7 +79,7 @@ sam deploy --guided
 
 ### B-2. Lambda 함수 1개
 1. Lambda → 함수 생성 → 새로 작성 / 이름 `lobster-api` / 런타임 **Node.js 24.x**
-2. 코드 탭의 `index.mjs`를 전부 지우고 `backend/index.mjs` 내용을 붙여넣기 → **Deploy** (핸들러는 기본값 `index.handler` 그대로)
+2. 코드 탭의 `index.mjs`를 전부 지우고 `backend/index.mjs` 내용을 붙여넣기 → **Deploy** (핸들러는 기본값 `index.handler` 그대로). 구성 → 일반 구성에서 제한 시간 **10초**, 메모리 **256MB**로 변경
 3. 구성 → 환경 변수
    - `CARDS_TABLE` = `lobster-cards`
    - `MESSAGES_TABLE` = `lobster-messages`

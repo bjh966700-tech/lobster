@@ -104,6 +104,17 @@ test("MCP: 카드 만들기 → 링크로 읽기 → 채팅 남기기가 실시�
   assert.match(msgs, /AI가 남긴 의견/);
 });
 
+test("MCP: 같은 내용으로 다시 만들면 중복 카드가 생기지 않음", async () => {
+  const args = { title: "재시도 시험", prompt: "같은 질문", answer: "같은 답", memo: "m" };
+  const first = (await callTool("create_card", args)).content[0].text;
+  const again = (await callTool("create_card", args)).content[0].text;
+  const idOf = (t) => t.match(/카드 ID: (\S+)/)[1];
+  assert.equal(idOf(first), idOf(again));
+  assert.match(again, /이미 있어서/);
+  const other = (await callTool("create_card", { ...args, memo: "다른 메모" })).content[0].text;
+  assert.notEqual(idOf(other), idOf(first));
+});
+
 test("MCP: 잘못된 입력은 isError로 안내", async () => {
   const missing = await callTool("get_card", { card: "https://x/?id=zzzzzzzzzz" });
   assert.equal(missing.isError, true);
