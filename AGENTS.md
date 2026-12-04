@@ -2,7 +2,7 @@
 
 > 이 문서 하나만 읽으면 프로젝트를 이어서 개발할 수 있게 작성했습니다.
 > Claude Code, Kiro, Codex 등 어떤 에이전트든 **작업 전에 이 문서를 먼저 읽고**, 작업 후 바뀐 내용을 이 문서에 반영하세요.
-> 최종 갱신: 2026-12-02 (Sprint 2 진행 중 — MCP 배포·시험 완료, 구글 로그인 콘솔 설정·배포 완료, 사람 확인 대기)
+> 최종 갱신: 2026-12-04 (Sprint 2 진행 중 — 서버 자동 배포 워크플로·MCP 이어 달리기(v0.6) 코드 완료, 자동 배포 콘솔 설정·사람 확인 대기)
 
 ---
 
@@ -113,10 +113,13 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 - **구글 로그인 콘솔 설정 (12-03~05, `docs/LOGIN.md` 1~6)**: Cognito 사용자 풀 `ap-southeast-2_gcLeiKUaS`(이름은 콘솔 자동 "User pool - acsdkj"), 앱 클라이언트 `baton-web` `22v7nsa4komfpm17echcu4h4ak`, 도메인 `https://ap-southeast-2gcleikuas.auth.ap-southeast-2.amazoncognito.com` / GCP 프로젝트 `baton`(`baton-516513`) — OAuth 동의 화면(외부·**테스트 중**, 테스트 사용자는 변재엽 계정만), 웹 클라이언트 `baton-cognito` / Cognito에 Google 공급자(범위 openid email profile, 매핑 email·email_verified·name), 앱 클라이언트 콜백·로그아웃 URL(배포 주소·localhost:3000), 인증 코드 부여 / DynamoDB `lobster-cards`에 GSI `byOwner`(ownerId, createdAt) / Lambda v0.5.0 + `COGNITO_ISSUER`·`COGNITO_CLIENT_ID` / `lobster-http`에 `GET /me/cards`(통합 `ro1ivm9`), CORS 헤더에 `authorization`. 구글 클라이언트 보안 비밀번호는 사람이 직접 Cognito에만 입력(어디에도 기록 안 함)
 - **배포본 확인 (12-05)**: 서버 v0.5.0, `GET /me/cards` 토큰 없음·잘못된 토큰 → 401 "로그인이 필요해요…", 기존 카드 조회 200(응답에 `ownerId` 없음), 없는 링크 404, Cognito 로그인 페이지에 "Sign in with Google" 표시(콜백 URL 허용 확인)
 - `frontend/config.js`에 `LOBSTER_AUTH`(Cognito 도메인·앱 클라이언트 ID) 입력 → 화면에 구글 로그인 버튼 활성화
-- **서버 자동 배포 워크플로 (12-04, 코드)**: `.github/workflows/deploy-lambda.yml` — main에 `backend/**` push(또는 수동 실행) → `npm test` → OIDC로 역할 빌리기(액세스 키 없음, 역할 ARN은 저장소 변수) → `backend/index.mjs` zip → `update-function-code` → 배포본 MCP `SERVER_VERSION`·`/cards/nope` 404 확인. 콘솔 설정 절차 `docs/CICD.md`
+- **서버 자동 배포 워크플로 (12-04, 코드)**: `.github/workflows/deploy-lambda.yml` — main에 `backend/**` push(또는 수동 실행) → `npm test` → OIDC로 역할 빌리기(액세스 키 없음, 역할 ARN은 저장소 변수) → `backend/index.mjs` zip → `update-function-code` → 배포본 MCP `SERVER_VERSION`·`/cards/nope` 404 확인. 콘솔 설정 절차 `docs/CICD.md`. 첫 push 실행은 "배포 설정 확인" 단계에서 멈춤(저장소 변수 미설정 — 예상대로)
+- **MCP 이어 달리기 v0.6.0 (12-04, 코드)**: 새 도구 `add_entry`(카드에 `entries` 배열 `list_append`, `entryIds` 문자열 집합 조건으로 동시 재시도 중복 방지, 카드당 30개·약 350KB 제한, WebSocket `entry` 브로드캐스트), `get_card`·"AI용 복사"에 이어 달리기 포함, 화면 "🏃 이어 달리기"(N번 주자, 실시간 추가). MCP `instructions`에 `!바톤카드만들기`(미리보기 → 확인 → create_card)·`!바톤카드추가 {링크}`(get_card → 미리보기 → 확인 → add_entry) 규칙. 자동 시험 14개 통과, Playwright로 실시간 표시·XSS 정리 확인. **새 경로·테이블·환경 변수 없음** → Lambda 코드만 바꾸면 됨(현재 실행 역할 PowerUserAccess라 `UpdateItem` 권한 있음)
 - 배포 주소 체크리스트 D: 실시간 채팅(두 탭)·새로고침 유지·안내 문구·CloudWatch·Billing 확인, AI용 복사 → Claude 붙여넣기로 맥락 전달 확인
 
 ### ⏳ 남은 일 — Sprint 2 (마감 12/7 00:00 예상)
+- [ ] **v0.6.0 배포**: 자동 배포 설정(`docs/CICD.md`)을 마치면 Actions → "서버 자동 배포 (Lambda)" → Run workflow 한 번으로 반영. 설정 전이라면 콘솔에서 `lobster-api` 코드를 main의 `backend/index.mjs`로 교체. 확인: MCP `initialize` 버전 0.6.0, `tools/list` 5개
+- [ ] **사람이 Claude에서 확인 (v0.6 배포 후)**: 바톤 커넥터 켠 대화에서 `!바톤카드만들기` → 미리보기 → "응" → 링크 / 그 링크를 브라우저에 열어 둔 채 다른 대화에서 `!바톤카드추가 {링크}` → 화면에 "🏃 이어 달리기 1번 주자"가 새로고침 없이 뜨는지. (커넥터가 도구 목록을 캐시하면 커넥터를 껐다 켜기)
 - [ ] **서버 자동 배포 켜기 (사람, 콘솔 10분)**: `docs/CICD.md` 1~6 — IAM OIDC 공급자, 역할 `github-actions-lobster-deploy`(lobster-api 코드 교체 권한만, main 브랜치만 신뢰), GitHub 저장소 변수 `AWS_DEPLOY_ROLE_ARN`, Actions에서 첫 실행 확인
 - [ ] **사람이 확인**: `docs/LOGIN.md` 8 확인 목록 — 구글로 로그인 → 이름 표시, 로그인 상태로 카드 만들기 → 📂 내 카드, 다른 기기 같은 목록, 로그아웃, 비로그인 기능 그대로
 - [ ] 김가윤 Gmail을 Google OAuth 테스트 사용자에 추가하거나, 월요일 사용자 시험 전에 동의 화면 **앱 게시**(지금은 테스트 중이라 등록된 계정만 로그인 가능)
@@ -135,9 +138,8 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 - [ ] (선택) 점검용 테스트 카드 2개 정리 여부 결정
 
 ### ⏭️ 미룬 일
-- **MCP로 카드 만들기·이어 붙이기 (12-05 사용자 결정, 다음에)**: Claude 채팅에서 `!바톤카드만들기`(create_card, 프롬프트·AI 답변·메모 미리보기 후 확인) / `!바톤카드추가`(새 도구 add_entry, 카드에 entries 배열 + list_append, 내용 기반 중복 방지, WebSocket `entry` 브로드캐스트, 화면에 "🏃 이어 달리기" 표시). MCP instructions·도구 설명에 "!" 규칙 명시, 선택으로 MCP prompts. 구현 프롬프트는 12-05 대화에서 작성함. 새 경로·테이블 없음 → push + Lambda 코드 교체만
 - **MCP 쓰기 권한 개선 (다음에)**: 1단계 편집 키(create_card가 키 발급, 해시만 저장, add_entry는 키 필요) + 항목 삭제 + API Gateway 스로틀링 → 2단계 MCP OAuth(Cognito, 기존 `makeCognitoVerifier` 재사용, Claude 커스텀 커넥터 OAuth 방식 먼저 시험) → 3단계 팀 공간·권한
-- Lambda 실행 역할을 자동 생성된 `PowerUserRole`(PowerUserAccess)에서 DynamoDB·ManageConnections만 허용하는 최소 권한 역할로 교체 — 콘솔 IAM JSON 편집기가 자동 입력을 받지 않아 인라인 정책을 못 넣었음 (사용자가 다음에 하기로 함)
+- Lambda 실행 역할을 자동 생성된 `PowerUserRole`(PowerUserAccess)에서 DynamoDB·ManageConnections만 허용하는 최소 권한 역할로 교체 (정책 초안 `docs/DEPLOY.md` B-2 — v0.6부터 `UpdateItem`·`byOwner` 인덱스 포함, 리전 시드니로 수정함) — 콘솔 IAM JSON 편집기가 자동 입력을 받지 않아 인라인 정책을 못 넣었음 (사용자가 다음에 하기로 함)
 - (선택) Lambda 환경 변수 `ALLOW_ORIGIN`을 배포 주소로 좁히기
 
 ---
@@ -220,7 +222,7 @@ sam build && sam deploy   # 백엔드 배포 (docs/DEPLOY.md)
 | 채팅 이름·`clientId`는 클라이언트가 정함 (사칭 가능) | 장난 가능 | 로그인 도입 시 서버가 사용자 식별 |
 | 요청 횟수 제한 없음 | 스팸·비용 | API Gateway 스로틀링 설정, 메시지 속도 제한 |
 | 채팅 기록 최근 100개만, 페이지 넘김 없음 | 오래된 대화 안 보임 | `?before=sk` 페이지네이션 |
-| 카드 수정·삭제 없음 | 오타 수정 불가 | 작성자 토큰 기반 수정/삭제 |
+| 카드 수정·삭제 없음 (이어 달리기 항목 삭제도 없음) | 오타 수정 불가 | 작성자 토큰 기반 수정/삭제 |
 | "ChatGPT/Claude로 열기"의 `?q=` 자동 입력은 공식 기능 아님 | 내용이 안 채워질 수 있음 | 복사 버튼 + 안내 문구로 대응 중. 6,000자 초과 시 자동 복사 후 빈 채팅 열기 |
 | `presence.online`은 연결(탭) 수 | 한 사람이 2로 보일 수 있음 | 사용자 단위 집계 |
 | `config.js` 수동 수정 | 배포 실수 | Amplify 환경 변수 → 빌드 시 주입 |
@@ -241,7 +243,7 @@ sam build && sam deploy   # 백엔드 배포 (docs/DEPLOY.md)
 5. 사용자 피드백(11/30) 반영 항목
 
 ### Sprint 3 후보 (14→15주차): "각자의 AI가 팀 맥락을 직접 읽기"
-1. **MCP 확장**: 첫 버전(`get_card`, `get_messages`, `post_message`, `create_card`)은 Sprint 2에 완료. 팀 공간이 생기면 `list_cards(teamId)`, `search_cards(query)` 추가, Claude/Kiro 연결 시연
+1. **MCP 확장**: 첫 버전(`get_card`, `get_messages`, `post_message`, `create_card`)과 `add_entry`(이어 달리기, v0.6)는 Sprint 2에 완료. 팀 공간이 생기면 `list_cards(teamId)`, `search_cards(query)` 추가, Claude/Kiro 연결 시연
 2. 팀 권한 (구글 로그인은 Sprint 2에 코드 완료, 12-02)
 3. 발표 준비: 처음 온 사용자가 핵심 과정을 끝까지 완료하는지 사용자 시험, 변경 전후 비교, 남은 한계 정리
 4. 그 외: AI 답변 요약(Bedrock), 프롬프트 템플릿 저장소, 파일 첨부(S3), 반응(이모지), 알림
@@ -267,3 +269,4 @@ sam build && sam deploy   # 백엔드 배포 (docs/DEPLOY.md)
 | 12-02 | 구글 로그인을 Sprint 2에 앞당겨 도입 (Cognito + Google, 로그인은 선택) | 사용자 요청: 내가 만든 카드를 다시 보기. 로그인 없이 쓰던 흐름·MCP는 유지 |
 | 12-02 | 로그인 라이브러리 없이 PKCE·JWT 검증 직접 구현 | 프론트 빌드 없음·Lambda 외부 패키지 금지 규칙 유지 |
 | 12-04 | 서버 자동 배포: GitHub Actions + OIDC (액세스 키 없음), 역할은 `lobster-api` 코드 교체만·main 브랜치만 | 콘솔 zip 업로드 수작업 제거, 키 유출 위험 없음. 환경 변수·경로·테이블 변경은 계속 콘솔 |
+| 12-04 | MCP 이어 달리기는 별도 테이블 없이 카드 항목 안 `entries` 배열로 저장, "!" 명령어는 서버 파싱이 아니라 MCP instructions 규칙으로 | 콘솔 작업 없이 Lambda 코드 교체만으로 배포 가능. 카드 하나 = 한 번 읽기로 전체 맥락. 400KB 제한은 30개·350KB 상한으로 대응 |

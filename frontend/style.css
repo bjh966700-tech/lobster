@@ -166,3 +166,12 @@ button.small { padding: 6px 12px; font-size: 13px; }
   .top { flex-wrap: wrap; }
   .mine-list li { flex-direction: column; align-items: stretch; }
 }
+
+/* 🏃 이어 달리기 */
+.relay { margin-top: 28px; padding-top: 18px; border-top: 2px dashed var(--line); }
+.relay .small-note { margin: 0 0 8px; font-size: 14px; }
+.relay-list { list-style: none; margin: 0; padding: 0; }
+.relay-item { margin-top: 16px; padding-left: 14px; border-left: 3px solid var(--line); }
+.relay-item .memo { margin: 10px 0 0; }
+.relay-item.fresh { animation: relay-in 1.6s ease-out; }
+@keyframes relay-in { from { background: var(--memo-bg); } to { background: transparent; } }

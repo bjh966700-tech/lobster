@@ -76,9 +76,52 @@ test("MCP: 초기화와 도구 목록", async () => {
   const note = await post("/mcp", { jsonrpc: "2.0", method: "notifications/initialized" });
   assert.equal(note.status, 202);
   const { tools } = (await rpc("tools/list")).body.result;
-  assert.deepEqual(tools.map((t) => t.name), ["get_card", "get_messages", "post_message", "create_card"]);
+  assert.deepEqual(tools.map((t) => t.name), ["get_card", "get_messages", "post_message", "create_card", "add_entry"]);
   assert.equal((await rpc("nope/method")).body.error.code, -32601);
   assert.equal((await fetch(BASE + "/mcp")).status, 405);
+});
+
+test("MCP: 「!바톤카드만들기」·「!바톤카드추가」 규칙을 AI에게 알려 줌", async () => {
+  const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+  assert.match(init.body.result.instructions, /!바톤카드만들기/);
+  assert.match(init.body.result.instructions, /!바톤카드추가/);
+  assert.match(init.body.result.instructions, /미리보기/);
+});
+
+test("MCP: 카드에 이어 붙이기 → 화면 실시간 전달·조회·중복 방지", async () => {
+  const created = await callTool("create_card", { title: "이어 달리기 시험", prompt: "첫 질문", answer: "첫 답" });
+  const id = created.content[0].text.match(/카드 ID: (\S+)/)[1];
+  const a = await connect(id, "가윤");
+
+  const args = { card: `https://x/?id=${id}`, prompt: "이어진 질문", answer: "**이어진** 답", memo: "범위를 좁혔어요", aiTool: "Claude", author: "재엽" };
+  const added = await callTool("add_entry", args);
+  assert.ok(!added.isError, added.content[0].text);
+  assert.match(added.content[0].text, /이어 달리기 1번/);
+  await sleep(150);
+  const live = a.inbox.find((m) => m.type === "entry");
+  assert.equal(live.entry.prompt, "이어진 질문");
+  assert.equal(live.entry.author, "재엽");
+  a.close();
+
+  // 같은 내용으로 다시 호출해도 한 번만 붙음
+  const again = await callTool("add_entry", args);
+  assert.ok(!again.isError);
+  assert.match(again.content[0].text, /이미/);
+  await callTool("add_entry", { ...args, prompt: "두 번째 질문" });
+
+  const card = await (await fetch(`${BASE}/cards/${id}`)).json();
+  assert.deepEqual(card.entries.map((e) => e.prompt), ["이어진 질문", "두 번째 질문"]);
+  assert.equal(card.entryIds, undefined);
+  const text = (await callTool("get_card", { card: id })).content[0].text;
+  assert.match(text, /🏃 이어 달리기 2 — 재엽 · Claude/);
+  assert.match(text, /범위를 좁혔어요/);
+
+  const bad = await callTool("add_entry", { card: id, answer: "a" });
+  assert.equal(bad.isError, true);
+  assert.equal(bad.content[0].text, "질문을 입력해 주세요.");
+  const missing = await callTool("add_entry", { card: "zzzzzzzzzz", prompt: "p", answer: "a" });
+  assert.equal(missing.isError, true);
+  assert.match(missing.content[0].text, /찾을 수 없습니다/);
 });
 
 test("MCP: 카드 만들기 → 링크로 읽기 → 채팅 남기기가 실시간으로 전달", async () => {

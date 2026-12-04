@@ -38,7 +38,7 @@ Cognito·Google·DynamoDB 인덱스·API 경로 설정이 필요합니다 → **
 4. **확인** (아무 터미널, Windows는 PowerShell에서 `curl.exe`):
    - 오류 문구: `POST /cards`에 `{"answer":"a"}` → `"프롬프트를 입력해 주세요."`
    - 없는 링크: `/cards/nope` → `"카드를 찾을 수 없습니다. …"`
-   - MCP: `docs/API.md` 7.3의 `tools/list` → 도구 4개
+   - MCP: `docs/API.md` 7.3의 `tools/list` → 도구 5개 (v0.6~, `add_entry` 포함)
 5. **AI 앱 연결**: `docs/API.md` 7.4대로 Claude에 커스텀 커넥터 `바톤` 추가 → 카드 링크를 주고 "읽고 의견 줘", "결론을 채팅방에 남겨 줘" 시험
 
 ---
@@ -99,18 +99,19 @@ sam deploy --guided
   "Statement": [
     {
       "Effect": "Allow",
-      "Action": ["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:DeleteItem", "dynamodb:Query"],
+      "Action": ["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:Query"],
       "Resource": [
-        "arn:aws:dynamodb:ap-northeast-2:<계정ID>:table/lobster-cards",
-        "arn:aws:dynamodb:ap-northeast-2:<계정ID>:table/lobster-messages",
-        "arn:aws:dynamodb:ap-northeast-2:<계정ID>:table/lobster-connections",
-        "arn:aws:dynamodb:ap-northeast-2:<계정ID>:table/lobster-connections/index/byCard"
+        "arn:aws:dynamodb:ap-southeast-2:<계정ID>:table/lobster-cards",
+        "arn:aws:dynamodb:ap-southeast-2:<계정ID>:table/lobster-cards/index/byOwner",
+        "arn:aws:dynamodb:ap-southeast-2:<계정ID>:table/lobster-messages",
+        "arn:aws:dynamodb:ap-southeast-2:<계정ID>:table/lobster-connections",
+        "arn:aws:dynamodb:ap-southeast-2:<계정ID>:table/lobster-connections/index/byCard"
       ]
     },
     {
       "Effect": "Allow",
       "Action": "execute-api:ManageConnections",
-      "Resource": "arn:aws:execute-api:ap-northeast-2:<계정ID>:*/*/POST/@connections/*"
+      "Resource": "arn:aws:execute-api:ap-southeast-2:<계정ID>:*/*/POST/@connections/*"
     }
   ]
 }

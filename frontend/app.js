@@ -285,7 +285,14 @@
       "## AI의 답변",
       "<<<ANSWER",
       card.answer,
-      "ANSWER>>>",
+      "ANSWER>>>"
+    );
+    (card.entries || []).forEach((e, i) => {
+      lines.push("", `## 🏃 이어 달리기 ${i + 1}${e.author ? ` (${e.author})` : ""}`);
+      if (e.memo) lines.push(`메모: ${e.memo}`);
+      lines.push("<<<PROMPT", e.prompt, "PROMPT>>>", "<<<ANSWER", e.answer, "ANSWER>>>");
+    });
+    lines.push(
       "",
       "## 내 질문",
       followup.trim() || "위 내용을 이해했으면 핵심을 3줄로 요약하고, 내가 이어서 무엇을 하면 좋을지 알려 줘."
@@ -316,9 +323,17 @@
     }
     renderMarkdown($("c-prompt"), card.prompt);
     renderMarkdown($("c-answer"), card.answer);
+    card.entries = card.entries || [];
+    card.entries.forEach((e, i) => addEntry(e, i + 1));
     $("card-loading").hidden = true;
     $("card-layout").hidden = false;
-    initChat(card);
+    initChat(card, (e) => {
+      // 다른 팀원의 AI가 MCP로 이어 붙인 내용이 실시간으로 도착
+      if (card.entries.some((x) => x.id === e.id)) return;
+      card.entries.push(e);
+      addEntry(e, card.entries.length, true);
+      toast("🏃 이어 달리기가 새로 붙었어요");
+    });
 
     const msg = $("handoff-msg");
     const text = () => buildAiText(card, $("followup").value);
@@ -349,6 +364,44 @@
     });
   }
 
+  // "이어 달리기" 항목 하나 그리기 (사용자 입력은 textContent, 마크다운은 DOMPurify)
+  function addEntry(e, n, fresh) {
+    const li = document.createElement("li");
+    li.className = "relay-item" + (fresh ? " fresh" : "");
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const num = document.createElement("span");
+    num.className = "badge";
+    num.textContent = `${n}번 주자`;
+    const who = document.createElement("span");
+    who.textContent = [e.author || "익명", e.aiTool].filter(Boolean).join(" · ");
+    const when = document.createElement("span");
+    when.className = "muted";
+    when.textContent = new Date(e.createdAt).toLocaleString("ko-KR");
+    meta.append(num, who, when);
+    li.append(meta);
+    if (e.memo) {
+      const memo = document.createElement("div");
+      memo.className = "memo";
+      memo.textContent = e.memo;
+      li.append(memo);
+    }
+    for (const [cls, label, text] of [["prompt", "🙋 이어서 물어봤어요", e.prompt], ["answer", "🤖 AI 답변", e.answer]]) {
+      const block = document.createElement("div");
+      block.className = "block " + cls;
+      const l = document.createElement("div");
+      l.className = "label";
+      l.textContent = label;
+      const body = document.createElement("div");
+      body.className = "md";
+      renderMarkdown(body, text);
+      block.append(l, body);
+      li.append(block);
+    }
+    $("relay-list").append(li);
+    $("relay").hidden = false;
+  }
+
   // ---------- 실시간 팀 채팅 ----------
   // 브라우저 저장소는 막혀 있을 수 있으므로 항상 try/catch
   const storage = {
@@ -365,7 +418,7 @@
     }
   }
 
-  function initChat(card) {
+  function initChat(card, onEntry) {
     const WS = (window.LOBSTER_WS_URL || "").replace(/\/+$/, "");
     const me = clientId();
     const seen = new Set();
@@ -442,6 +495,7 @@
         let data;
         try { data = JSON.parse(e.data); } catch { return; }
         if (data.type === "message") addMessage(data.message);
+        else if (data.type === "entry") onEntry?.(data.entry);
         else if (data.type === "presence") {
           $("chat-online").textContent = `지금 ${data.online}명 접속 중 · ${data.names.join(", ")}`;
         } else if (data.type === "error") toast(data.error);

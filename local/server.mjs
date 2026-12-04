@@ -20,6 +20,15 @@ const conns = new Map(); // connectionId → { connectionId, cardId, name }
 const store = {
   putCard: async (c) => void cards.set(c.id, c),
   getCard: async (id) => cards.get(id),
+  addEntry: async (id, entry) => {
+    const c = cards.get(id);
+    if (!c) return "missing";
+    c.entryIds ||= new Set();
+    if (c.entryIds.has(entry.id)) return "duplicate";
+    c.entryIds.add(entry.id);
+    c.entries = [...(c.entries || []), entry];
+    return "added";
+  },
   putMessage: async (m) => {
     if (!messages.has(m.cardId)) messages.set(m.cardId, []);
     messages.get(m.cardId).push(m);
