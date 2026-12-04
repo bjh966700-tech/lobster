@@ -4,9 +4,9 @@
 >
 > | 리소스 | 이름 / 주소 |
 > |---|---|
-> | DynamoDB | `lobster-cards`, `lobster-messages`, `lobster-connections`(GSI `byCard`, TTL `ttl`) — 온디맨드 |
+> | DynamoDB | `lobster-cards`(GSI `byOwner`), `lobster-messages`, `lobster-connections`(GSI `byCard`, TTL `ttl`), `lobster-members`(pk·sk, v0.7 내 바톤 목록·연결 키) — 온디맨드 |
 > | Lambda | `lobster-api` (Node.js 24.x). 실행 역할은 콘솔이 자동 생성한 `PowerUserRole`(AWS 관리형 PowerUserAccess) — 권한이 넓으니 나중에 최소 권한 역할로 교체 권장 |
-> | HTTP API | `lobster-http` → `https://d53kr4pr9d.execute-api.ap-southeast-2.amazonaws.com` (MCP: `…/mcp` — Sprint 2 업데이트 후) |
+> | HTTP API | `lobster-http` → `https://d53kr4pr9d.execute-api.ap-southeast-2.amazonaws.com` (MCP: `…/mcp`, 개인 연결: `…/mcp?key=…`). 경로: `POST /cards`, `GET /cards/{id}`, `GET /cards/{id}/messages`, `GET /me/cards`, `ANY /me/mcp-key`, `ANY /mcp` — 모두 통합 `ro1ivm9` |
 > | WebSocket API | `lobster-chat` → `wss://tau0dq4z3l.execute-api.ap-southeast-2.amazonaws.com/production` |
 > | Amplify | 앱 `lobster` (`d2byt69swcwe5a`), GitHub `main` 연결, 출력 디렉터리 `frontend` → `https://main.d2byt69swcwe5a.amplifyapp.com` |
 >
@@ -91,6 +91,7 @@ sam deploy --guided
    - `CARDS_TABLE` = `lobster-cards`
    - `MESSAGES_TABLE` = `lobster-messages`
    - `CONNECTIONS_TABLE` = `lobster-connections`
+   - `MEMBERS_TABLE` = `lobster-members` (v0.7~, 없으면 내 바톤 목록 기능만 꺼짐)
    - (MCP용, B-4·C 이후에 채움) `APP_URL` = 화면 주소, `WS_ENDPOINT` = `https://{wsApiId}.execute-api.{리전}.amazonaws.com/production`
 4. 구성 → 권한 → 실행 역할 클릭 → 권한 추가 → 인라인 정책 → JSON (계정 ID 12자리를 넣으세요):
 ```json
@@ -105,7 +106,8 @@ sam deploy --guided
         "arn:aws:dynamodb:ap-southeast-2:<계정ID>:table/lobster-cards/index/byOwner",
         "arn:aws:dynamodb:ap-southeast-2:<계정ID>:table/lobster-messages",
         "arn:aws:dynamodb:ap-southeast-2:<계정ID>:table/lobster-connections",
-        "arn:aws:dynamodb:ap-southeast-2:<계정ID>:table/lobster-connections/index/byCard"
+        "arn:aws:dynamodb:ap-southeast-2:<계정ID>:table/lobster-connections/index/byCard",
+        "arn:aws:dynamodb:ap-southeast-2:<계정ID>:table/lobster-members"
       ]
     },
     {

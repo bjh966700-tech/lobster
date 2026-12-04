@@ -2,7 +2,7 @@
 
 > 이 문서 하나만 읽으면 프로젝트를 이어서 개발할 수 있게 작성했습니다.
 > Claude Code, Kiro, Codex 등 어떤 에이전트든 **작업 전에 이 문서를 먼저 읽고**, 작업 후 바뀐 내용을 이 문서에 반영하세요.
-> 최종 갱신: 2026-12-05 (Sprint 2 진행 중 — 서버 자동 배포(Amplify 빌드) 완료, MCP 이어 달리기 v0.6.1(바톤 이어받기 요약) 배포, 사람 확인 대기)
+> 최종 갱신: 2026-12-05 (Sprint 2 진행 중 — v0.7 내 바톤 목록(개인 연결 주소 + `!바톤이어받기`) 배포 완료, 사람 확인 대기)
 
 ---
 
@@ -117,10 +117,17 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 - **서버 자동 배포 = Amplify 빌드 (12-05, 코드+콘솔)**: `amplify.yml`(npm test → `scripts/deploy-lambda.sh` → frontend 배포). 스크립트는 `backend/index.mjs`를 날짜 고정 zip으로 만들어 배포본 `CodeSha256`과 비교 → 다르면 `update-function-code` → MCP 버전·404 확인, 같으면 건너뜀. IAM 역할 `amplify-lobster-deploy`(신뢰: Amplify, 기본 `AdministratorAccess-Amplify`는 분리, 인라인 `lobster-api-code-deploy` = lobster-api의 UpdateFunctionCode·GetFunction·GetFunctionConfiguration만) → Amplify 앱 서비스 역할로 연결. 액세스 키 없음. GitHub Actions 워크플로는 시험 전용으로 바꿈. 절차 `docs/CICD.md`
 - **자동 배포 첫 성공 = v0.6.0 배포 (12-05)**: Amplify 배포 21 성공(배포 19·20은 빌드 이미지에 `openssl` 없음, `--query` 한글 키 오류로 실패 → 스크립트 수정). 배포본 확인: MCP `initialize` 0.6.0, `instructions`에 `!바톤카드만들기`·`!바톤카드추가` 규칙, `tools/list` 5개(`add_entry` 포함), `/cards/nope` 404, 기존 카드 200, `/me/cards` 토큰 없음 401
 - **바톤 이어받기 v0.6.1 (12-05, 코드)**: 사용자 요청 "바톤을 이어받을 때 AI 의견 말고 앞사람이 어떻게 진행했는지 보이게" → MCP `instructions`에 `!바톤받기 {링크}`(요약만, 저장 안 함) 추가, `!바톤카드추가`는 먼저 **바톤 이어받기 요약**(원래 카드·각 주자의 누가·AI·질문·결과·메모 순서대로, AI 의견·추천 없음, 마지막 메모는 "📌 바톤과 함께 넘겨받은 말") → 사용자가 실제로 한 작업만 미리보기·저장, 작업이 없으면 묻기만. 지어낸 질문 금지. 시험 14개 통과, push로 Amplify 자동 배포
+- **v0.7 내 바톤 목록 (12-05, 코드+콘솔)**: 사용자 요청 "`!바톤카드추가 {링크}`가 귀찮다 → `!바톤이어받기`로 내 바톤 목록을 보고 고르게". 로그인 없는 커넥터로는 목록을 열 수 없어(모든 카드 노출) **개인 연결 주소** 방식 채택(사용자 선택)
+  - 서버: `GET·POST /me/mcp-key`(구글 로그인 필요, 키 `bk_…` 원문은 한 번만 보여 주고 SHA-256 해시만 저장, 재발급 시 이전 키 바로 막힘), `/mcp?key=…`로 사용자 식별, 새 도구 `list_my_batons`(만든·이어 붙인·받아 본 카드, 최근 활동 순, 내 역할·출발한 사람·주자 수), 개인 주소로 `create_card`·`add_entry` 시 작성자 자동·MCP로 만든 카드도 📂 내 카드에, 로그인 상태 웹 카드 작성도 기록. 키가 틀려도 다른 도구는 익명으로 동작. `MEMBERS_TABLE` 없으면 그 기능만 꺼짐
+  - MCP 규칙: `!바톤이어받기`(목록 → 고르기 → 요약 → 무엇을 할지), `!바톤카드추가`는 링크 생략 가능(이 대화에서 이어받은 카드)
+  - 화면: 머리말 "🔗 내 AI 연결" → `?view=connect` (발급 여부, 주소 받기·복사, Claude에 넣는 법, 비밀번호처럼 다루라는 안내)
+  - 콘솔(시드니): DynamoDB `lobster-members`(pk·sk 문자열, 온디맨드), Lambda 환경 변수 `MEMBERS_TABLE`, `lobster-http`에 `ANY /me/mcp-key`(통합 `ro1ivm9`)
+  - 시험 17개 통과, Playwright로 로컬 발급·복사·MCP 목록 확인. 배포본: 서버 0.7.0, 도구 6개, 키 없음/틀린 키 안내, `/me/mcp-key` 비로그인 401, 로그인 상태 연결 화면 "아직 연결 주소를 받지 않았어요" 표시(DynamoDB 읽기 정상). 실제 키 발급은 사람이 직접(비밀값)
 - **MCP 이어 달리기 v0.6.0 (12-04, 코드)**: 새 도구 `add_entry`(카드에 `entries` 배열 `list_append`, `entryIds` 문자열 집합 조건으로 동시 재시도 중복 방지, 카드당 30개·약 350KB 제한, WebSocket `entry` 브로드캐스트), `get_card`·"AI용 복사"에 이어 달리기 포함, 화면 "🏃 이어 달리기"(N번 주자, 실시간 추가). MCP `instructions`에 `!바톤카드만들기`(미리보기 → 확인 → create_card)·`!바톤카드추가 {링크}`(get_card → 미리보기 → 확인 → add_entry) 규칙. 자동 시험 14개 통과, Playwright로 실시간 표시·XSS 정리 확인. **새 경로·테이블·환경 변수 없음** → Lambda 코드만 바꾸면 됨(현재 실행 역할 PowerUserAccess라 `UpdateItem` 권한 있음)
 - 배포 주소 체크리스트 D: 실시간 채팅(두 탭)·새로고침 유지·안내 문구·CloudWatch·Billing 확인, AI용 복사 → Claude 붙여넣기로 맥락 전달 확인
 
 ### ⏳ 남은 일 — Sprint 2 (마감 12/7 00:00 예상)
+- [ ] **사람이 확인 (v0.7)**: 바톤 웹 → 🔗 내 AI 연결 → 연결 주소 받기 → Claude 커넥터 "바톤" 주소를 그 주소로 바꾸기(삭제 후 다시 추가) → 새 대화에서 `!바톤받기 {링크}`로 기존 카드를 한 번 받아 두기(예전 카드는 목록에 없음) → `!바톤이어받기` → 번호로 고르기 → 작업 → `!바톤카드추가`(링크 없이). 김가윤도 본인 계정으로 같은 과정 (구글 OAuth 테스트 사용자 등록 또는 앱 게시 필요)
 - [ ] **사람이 Claude에서 확인 (v0.6 배포 후)**: 바톤 커넥터 켠 대화에서 `!바톤카드만들기` → 미리보기 → "응" → 링크 / 다른 대화에서 `!바톤받기 {링크}`로 앞사람 진행 요약이 AI 의견 없이 나오는지 / 그 링크를 브라우저에 열어 둔 채 다른 대화에서 `!바톤카드추가 {링크}` → 화면에 "🏃 이어 달리기 1번 주자"가 새로고침 없이 뜨는지. (커넥터가 도구 목록을 캐시하면 커넥터를 껐다 켜기)
 - [ ] **사람이 확인**: `docs/LOGIN.md` 8 확인 목록 — 구글로 로그인 → 이름 표시, 로그인 상태로 카드 만들기 → 📂 내 카드, 다른 기기 같은 목록, 로그아웃, 비로그인 기능 그대로
 - [ ] 김가윤 Gmail을 Google OAuth 테스트 사용자에 추가하거나, 월요일 사용자 시험 전에 동의 화면 **앱 게시**(지금은 테스트 중이라 등록된 계정만 로그인 가능)
@@ -153,7 +160,8 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
   └─ WSS  ─▶ API Gateway WebSocket ─┴─▶ Lambda `backend/index.mjs` (1개) ─▶ DynamoDB
                                                                          ├ cards       (pk id)
                                                                          ├ messages    (pk cardId, sk "타임스탬프#난수")
-                                                                         └ connections (pk connectionId, GSI byCard, TTL ttl)
+                                                                         ├ connections (pk connectionId, GSI byCard, TTL ttl)
+                                                                         └ members     (pk u#{사용자}/k#{키해시}, sk c#{카드}/key) — 내 바톤 목록·연결 키
 ```
 
 | 경로 | 설명 |
@@ -229,6 +237,8 @@ sam build && sam deploy   # 백엔드 배포 (docs/DEPLOY.md)
 | "ChatGPT/Claude로 열기"의 `?q=` 자동 입력은 공식 기능 아님 | 내용이 안 채워질 수 있음 | 복사 버튼 + 안내 문구로 대응 중. 6,000자 초과 시 자동 복사 후 빈 채팅 열기 |
 | `presence.online`은 연결(탭) 수 | 한 사람이 2로 보일 수 있음 | 사용자 단위 집계 |
 | `config.js` 수동 수정 | 배포 실수 | Amplify 환경 변수 → 빌드 시 주입 |
+| 개인 연결 주소가 URL에 키를 담음 | 주소가 새면 그 사람 이름으로 카드 작성 가능 | 재발급으로 즉시 막기. Sprint 3에 MCP OAuth로 교체 검토 |
+| 내 바톤 목록은 v0.7 이후 활동만 기록 | 예전 카드는 목록에 없음 | `!바톤받기 {링크}`로 한 번 받으면 추가됨 |
 | 카드 목록이 없어 오류 후 "만들어졌는지" 확인 불가 | 중복 카드 | MCP `create_card`는 내용 기반 ID로 중복 방지(v0.4.1). 웹 화면의 작성 버튼은 아직 재시도 시 중복 가능 |
 
 ---
@@ -273,4 +283,5 @@ sam build && sam deploy   # 백엔드 배포 (docs/DEPLOY.md)
 | 12-02 | 로그인 라이브러리 없이 PKCE·JWT 검증 직접 구현 | 프론트 빌드 없음·Lambda 외부 패키지 금지 규칙 유지 |
 | 12-04 | 서버 자동 배포: GitHub Actions + OIDC (액세스 키 없음), 역할은 `lobster-api` 코드 교체만·main 브랜치만 | 콘솔 zip 업로드 수작업 제거, 키 유출 위험 없음. 환경 변수·경로·테이블 변경은 계속 콘솔 |
 | 12-05 | 서버 자동 배포를 **Amplify 빌드 + 서비스 역할**로 변경 (GitHub Actions는 시험만) | 무료 플랜이 IAM OIDC 공급자를 막음(플랜 업그레이드 필요). 액세스 키 방식은 유출 위험이라 제외. 역할 권한은 lobster-api 코드 교체·조회만 |
+| 12-05 | 내 바톤 목록은 **개인 연결 주소**(`/mcp?key=…`, 웹에서 구글 로그인 후 발급)로 사용자 식별, 테이블 `lobster-members` | 커넥터에 로그인이 없어 목록을 열면 모든 카드가 노출됨. MCP OAuth는 하루 이상 걸려 Sprint 3로. 키는 해시만 저장·재발급으로 막기 |
 | 12-04 | MCP 이어 달리기는 별도 테이블 없이 카드 항목 안 `entries` 배열로 저장, "!" 명령어는 서버 파싱이 아니라 MCP instructions 규칙으로 | 콘솔 작업 없이 Lambda 코드 교체만으로 배포 가능. 카드 하나 = 한 번 읽기로 전체 맥락. 400KB 제한은 30개·350KB 상한으로 대응 |
