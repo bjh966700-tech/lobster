@@ -14,9 +14,9 @@
 > 시작 전에 Billing 콘솔에서 Free plan 여부, 남은 크레딧, 만료일을 확인하세요. 무료로 안 되면 **교수님께 알리고 유료로 바꾸지 마세요.**
 > 비밀번호·액세스 키·인증 코드는 팀원과 공유하거나 Git/Notion에 적지 않습니다.
 
-## 🤖 서버 자동 배포 (GitHub Actions + OIDC)
-`main`에 `backend/` 변경을 push하면 시험 → Lambda `lobster-api` 코드 교체 → 배포본 확인까지 자동입니다. 처음 한 번 IAM 역할 설정이 필요합니다 → **[`docs/CICD.md`](CICD.md)**
-설정이 끝나면 아래 "Lambda 코드만 다시 올릴 때"의 1번(콘솔 코드 교체)은 하지 않아도 됩니다. 환경 변수·제한 시간·API 경로·테이블 변경은 여전히 콘솔에서 합니다.
+## 🤖 서버 자동 배포 (Amplify 빌드, 12-05 설정 완료)
+`main`에 push하면 Amplify 빌드가 시험 → (서버 코드가 바뀌었으면) Lambda `lobster-api` 코드 교체·확인 → 화면 배포까지 합니다. 구조·설정 기록 → **[`docs/CICD.md`](CICD.md)**
+그래서 아래 "Lambda 코드만 다시 올릴 때"의 1번(콘솔 코드 교체)은 이제 하지 않아도 됩니다(급할 때 수동 배포용). 환경 변수·제한 시간·API 경로·테이블 변경은 여전히 콘솔에서 합니다.
 
 ## 🔐 구글 로그인 켜기 (v0.5)
 Cognito·Google·DynamoDB 인덱스·API 경로 설정이 필요합니다 → **[`docs/LOGIN.md`](LOGIN.md)** 를 순서대로 따라 하세요.
