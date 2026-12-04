@@ -1,0 +1,85 @@
+# 서버(Lambda lobster-api) 자동 배포
+# main에 backend/ 가 바뀐 커밋이 push되면: 자동 시험 → zip → Lambda 코드 교체 → 배포본 확인
+# AWS 액세스 키 없이 GitHub OIDC로 IAM 역할을 잠깐 빌려 씁니다. 설정 방법: docs/CICD.md
+name: 서버 자동 배포 (Lambda)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/deploy-lambda.yml"
+  workflow_dispatch: # Actions 탭에서 "Run workflow"로 수동 실행
+
+permissions:
+  id-token: write # OIDC 토큰 발급 (AWS 역할 빌리기)
+  contents: read
+
+concurrency:
+  group: deploy-lambda
+  cancel-in-progress: false # 배포 도중 끊지 않고 차례대로
+
+env:
+  AWS_REGION: ap-southeast-2
+  FUNCTION_NAME: lobster-api
+  API_URL: https://d53kr4pr9d.execute-api.ap-southeast-2.amazonaws.com
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: 자동 시험 (실패하면 배포하지 않음)
+        run: |
+          npm ci
+          npm test
+
+      - name: 배포 설정 확인
+        env:
+          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [ -z "$ROLE_ARN" ]; then
+            echo "::error::저장소 변수 AWS_DEPLOY_ROLE_ARN이 없습니다. docs/CICD.md 3단계를 확인해 주세요."
+            exit 1
+          fi
+
+      - name: AWS 역할 빌리기 (OIDC, 액세스 키 없음)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: lobster-deploy-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Lambda 코드 교체
+        run: |
+          # 핸들러가 index.handler 이므로 zip 맨 위에 index.mjs 가 있어야 함
+          zip -j lambda.zip backend/index.mjs
+          aws lambda update-function-code \
+            --function-name "$FUNCTION_NAME" \
+            --zip-file fileb://lambda.zip \
+            --query '{버전:Version,크기:CodeSize,수정:LastModified}' --output table
+          aws lambda wait function-updated-v2 --function-name "$FUNCTION_NAME"
+
+      - name: 배포본 확인 (MCP 서버 버전 · 기본 API)
+        run: |
+          expected=$(sed -n 's/^const SERVER_VERSION = "\(.*\)";$/\1/p' backend/index.mjs)
+          echo "기대 버전: $expected"
+          for i in 1 2 3 4 5 6; do
+            got=$(curl -s -X POST "$API_URL/mcp" -H 'Content-Type: application/json' \
+              -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"github-actions","version":"1"}}}' \
+              | sed -n 's/.*"serverInfo":{[^}]*"version":"\([^"]*\)".*/\1/p')
+            echo "시도 $i: 배포본 버전 '$got'"
+            [ "$got" = "$expected" ] && break
+            sleep 5
+          done
+          [ "$got" = "$expected" ] || { echo "::error::배포본 MCP 버전($got)이 기대($expected)와 다릅니다."; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$API_URL/cards/nope")
+          [ "$code" = "404" ] || { echo "::error::GET /cards/nope 가 404가 아니라 $code 입니다."; exit 1; }
+          echo "✅ 배포 확인 완료: MCP $got, 카드 API 정상"

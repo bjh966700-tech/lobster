@@ -76,6 +76,7 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 | 배포 가이드 | [`docs/DEPLOY.md`](docs/DEPLOY.md) |
 | 개선안 (Sprint 2) | [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) |
 | 구글 로그인 설정 | [`docs/LOGIN.md`](docs/LOGIN.md) |
+| 서버 자동 배포 설정 | [`docs/CICD.md`](docs/CICD.md) · 워크플로 `.github/workflows/deploy-lambda.yml` |
 
 ---
 
@@ -112,9 +113,11 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 - **구글 로그인 콘솔 설정 (12-03~05, `docs/LOGIN.md` 1~6)**: Cognito 사용자 풀 `ap-southeast-2_gcLeiKUaS`(이름은 콘솔 자동 "User pool - acsdkj"), 앱 클라이언트 `baton-web` `22v7nsa4komfpm17echcu4h4ak`, 도메인 `https://ap-southeast-2gcleikuas.auth.ap-southeast-2.amazoncognito.com` / GCP 프로젝트 `baton`(`baton-516513`) — OAuth 동의 화면(외부·**테스트 중**, 테스트 사용자는 변재엽 계정만), 웹 클라이언트 `baton-cognito` / Cognito에 Google 공급자(범위 openid email profile, 매핑 email·email_verified·name), 앱 클라이언트 콜백·로그아웃 URL(배포 주소·localhost:3000), 인증 코드 부여 / DynamoDB `lobster-cards`에 GSI `byOwner`(ownerId, createdAt) / Lambda v0.5.0 + `COGNITO_ISSUER`·`COGNITO_CLIENT_ID` / `lobster-http`에 `GET /me/cards`(통합 `ro1ivm9`), CORS 헤더에 `authorization`. 구글 클라이언트 보안 비밀번호는 사람이 직접 Cognito에만 입력(어디에도 기록 안 함)
 - **배포본 확인 (12-05)**: 서버 v0.5.0, `GET /me/cards` 토큰 없음·잘못된 토큰 → 401 "로그인이 필요해요…", 기존 카드 조회 200(응답에 `ownerId` 없음), 없는 링크 404, Cognito 로그인 페이지에 "Sign in with Google" 표시(콜백 URL 허용 확인)
 - `frontend/config.js`에 `LOBSTER_AUTH`(Cognito 도메인·앱 클라이언트 ID) 입력 → 화면에 구글 로그인 버튼 활성화
+- **서버 자동 배포 워크플로 (12-04, 코드)**: `.github/workflows/deploy-lambda.yml` — main에 `backend/**` push(또는 수동 실행) → `npm test` → OIDC로 역할 빌리기(액세스 키 없음, 역할 ARN은 저장소 변수) → `backend/index.mjs` zip → `update-function-code` → 배포본 MCP `SERVER_VERSION`·`/cards/nope` 404 확인. 콘솔 설정 절차 `docs/CICD.md`
 - 배포 주소 체크리스트 D: 실시간 채팅(두 탭)·새로고침 유지·안내 문구·CloudWatch·Billing 확인, AI용 복사 → Claude 붙여넣기로 맥락 전달 확인
 
 ### ⏳ 남은 일 — Sprint 2 (마감 12/7 00:00 예상)
+- [ ] **서버 자동 배포 켜기 (사람, 콘솔 10분)**: `docs/CICD.md` 1~6 — IAM OIDC 공급자, 역할 `github-actions-lobster-deploy`(lobster-api 코드 교체 권한만, main 브랜치만 신뢰), GitHub 저장소 변수 `AWS_DEPLOY_ROLE_ARN`, Actions에서 첫 실행 확인
 - [ ] **사람이 확인**: `docs/LOGIN.md` 8 확인 목록 — 구글로 로그인 → 이름 표시, 로그인 상태로 카드 만들기 → 📂 내 카드, 다른 기기 같은 목록, 로그아웃, 비로그인 기능 그대로
 - [ ] 김가윤 Gmail을 Google OAuth 테스트 사용자에 추가하거나, 월요일 사용자 시험 전에 동의 화면 **앱 게시**(지금은 테스트 중이라 등록된 계정만 로그인 가능)
 - [ ] 팀 Notion에 GCP 사용 기록 (역할: 구글 로그인 OAuth 클라이언트만 / 이유 / 무료 조건)
@@ -134,7 +137,6 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 ### ⏭️ 미룬 일
 - **MCP로 카드 만들기·이어 붙이기 (12-05 사용자 결정, 다음에)**: Claude 채팅에서 `!바톤카드만들기`(create_card, 프롬프트·AI 답변·메모 미리보기 후 확인) / `!바톤카드추가`(새 도구 add_entry, 카드에 entries 배열 + list_append, 내용 기반 중복 방지, WebSocket `entry` 브로드캐스트, 화면에 "🏃 이어 달리기" 표시). MCP instructions·도구 설명에 "!" 규칙 명시, 선택으로 MCP prompts. 구현 프롬프트는 12-05 대화에서 작성함. 새 경로·테이블 없음 → push + Lambda 코드 교체만
 - **MCP 쓰기 권한 개선 (다음에)**: 1단계 편집 키(create_card가 키 발급, 해시만 저장, add_entry는 키 필요) + 항목 삭제 + API Gateway 스로틀링 → 2단계 MCP OAuth(Cognito, 기존 `makeCognitoVerifier` 재사용, Claude 커스텀 커넥터 OAuth 방식 먼저 시험) → 3단계 팀 공간·권한
-- (선택) Lambda 자동 배포: GitHub Actions + OIDC 역할(액세스 키 없이). IAM 역할 생성은 사람이 콘솔에서
 - Lambda 실행 역할을 자동 생성된 `PowerUserRole`(PowerUserAccess)에서 DynamoDB·ManageConnections만 허용하는 최소 권한 역할로 교체 — 콘솔 IAM JSON 편집기가 자동 입력을 받지 않아 인라인 정책을 못 넣었음 (사용자가 다음에 하기로 함)
 - (선택) Lambda 환경 변수 `ALLOW_ORIGIN`을 배포 주소로 좁히기
 
@@ -164,6 +166,8 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 | `template.yaml` | AWS SAM: 테이블 3, HTTP API, WebSocket API, Lambda, 권한 |
 | `docs/API.md` | API 명세 (요청/응답/오류/WS 메시지/데이터 모델/환경 변수) |
 | `docs/DEPLOY.md` | 배포 절차(SAM·콘솔·Amplify)와 제출 전 체크리스트, 맨 위에 Sprint 2 업데이트 절차 |
+| `.github/workflows/deploy-lambda.yml` | 서버 자동 배포 (GitHub Actions + OIDC → Lambda 코드 교체 → 배포본 확인) |
+| `docs/CICD.md` | 자동 배포용 IAM OIDC 공급자·역할·GitHub 변수 설정 절차 |
 | `docs/LOGIN.md` | 구글 로그인(Cognito + Google) 콘솔 설정 절차·확인 목록·자주 막히는 곳 |
 | `docs/IMPROVEMENTS.md` | Sprint 2 개선안 (문제 → 개선 → 우선순위·상태, 완료 기준, 발표용 전후 비교) |
 
@@ -176,6 +180,8 @@ npm install        # 로컬 서버용 ws 설치 (Node.js 20 이상, Lambda는 24
 npm run dev        # http://localhost:3000 — 화면 + API + 실시간 채팅 (메모리 저장)
 npm test           # 자동 시험 (포트 3999 사용)
 sam build && sam deploy   # 백엔드 배포 (docs/DEPLOY.md)
+# 평소 서버 배포: main에 push하면 GitHub Actions가 Lambda 코드를 자동 교체 (docs/CICD.md)
+#   → backend/index.mjs를 고치면 SERVER_VERSION도 올릴 것 (배포 확인 단계가 이 값으로 새 코드 반영을 확인)
 ```
 
 로컬에서 실시간 채팅 확인: 브라우저 창 두 개(하나는 시크릿)로 같은 카드 링크를 열고 각각 다른 이름으로 입장.
@@ -260,3 +266,4 @@ sam build && sam deploy   # 백엔드 배포 (docs/DEPLOY.md)
 | 12-02 | MCP에 카드 목록·검색 도구는 넣지 않음 | 로그인이 없어 목록을 열면 모든 카드가 노출됨 → 팀 공간 이후 |
 | 12-02 | 구글 로그인을 Sprint 2에 앞당겨 도입 (Cognito + Google, 로그인은 선택) | 사용자 요청: 내가 만든 카드를 다시 보기. 로그인 없이 쓰던 흐름·MCP는 유지 |
 | 12-02 | 로그인 라이브러리 없이 PKCE·JWT 검증 직접 구현 | 프론트 빌드 없음·Lambda 외부 패키지 금지 규칙 유지 |
+| 12-04 | 서버 자동 배포: GitHub Actions + OIDC (액세스 키 없음), 역할은 `lobster-api` 코드 교체만·main 브랜치만 | 콘솔 zip 업로드 수작업 제거, 키 유출 위험 없음. 환경 변수·경로·테이블 변경은 계속 콘솔 |
