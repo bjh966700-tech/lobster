@@ -75,6 +75,18 @@ Resources:
         AttributeName: ttl
         Enabled: true
 
+  # 내 바톤 목록·개인 연결 키 (pk: u#{sub} / k#{hash}, sk: c#{cardId} / key)
+  MembersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+
   # ---------------- HTTP API ----------------
   HttpApi:
     Type: AWS::Serverless::HttpApi
@@ -95,6 +107,7 @@ Resources:
           CARDS_TABLE: !Ref CardsTable
           MESSAGES_TABLE: !Ref MessagesTable
           CONNECTIONS_TABLE: !Ref ConnectionsTable
+          MEMBERS_TABLE: !Ref MembersTable
           APP_URL: !Ref AppUrl
           COGNITO_ISSUER: !Ref CognitoIssuer
           COGNITO_CLIENT_ID: !Ref CognitoClientId
@@ -103,6 +116,7 @@ Resources:
         - DynamoDBCrudPolicy: { TableName: !Ref CardsTable }
         - DynamoDBCrudPolicy: { TableName: !Ref MessagesTable }
         - DynamoDBCrudPolicy: { TableName: !Ref ConnectionsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref MembersTable }
         - Statement:
             - Effect: Allow
               Action: execute-api:ManageConnections
@@ -120,6 +134,9 @@ Resources:
         MyCards:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Path: /me/cards, Method: GET }
+        McpKey:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /me/mcp-key, Method: ANY }
         Mcp:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Path: /mcp, Method: ANY }

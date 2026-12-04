@@ -76,7 +76,7 @@ test("MCP: 초기화와 도구 목록", async () => {
   const note = await post("/mcp", { jsonrpc: "2.0", method: "notifications/initialized" });
   assert.equal(note.status, 202);
   const { tools } = (await rpc("tools/list")).body.result;
-  assert.deepEqual(tools.map((t) => t.name), ["get_card", "get_messages", "post_message", "create_card", "add_entry"]);
+  assert.deepEqual(tools.map((t) => t.name), ["list_my_batons", "get_card", "get_messages", "post_message", "create_card", "add_entry"]);
   assert.equal((await rpc("nope/method")).body.error.code, -32601);
   assert.equal((await fetch(BASE + "/mcp")).status, 405);
 });
@@ -88,6 +88,7 @@ test("MCP: 「!바톤카드만들기」·「!바톤카드추가」 규칙을 AI�
   assert.match(init.body.result.instructions, /미리보기/);
   assert.match(init.body.result.instructions, /!바톤받기/);
   assert.match(init.body.result.instructions, /바톤 이어받기 요약/);
+  assert.match(init.body.result.instructions, /!바톤이어받기/);
 });
 
 test("MCP: 카드에 이어 붙이기 → 화면 실시간 전달·조회·중복 방지", async () => {
@@ -257,4 +258,86 @@ test("Cognito ID 토큰 검증 (서명·발급자·대상·만료)", async () =>
   assert.equal(await verify(make(good, generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey)), null); // 다른 키로 서명
   assert.equal(await verify(make(good, privateKey, "nope")), null);
   assert.equal(await verify("a.b"), null);
+});
+
+// ---------- 개인 연결 주소 / 내 바톤 목록 ----------
+const keyedRpc = async (key, name, args) => {
+  const r = await fetch(`${BASE}/mcp?key=${encodeURIComponent(key)}`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  return (await r.json()).result;
+};
+const issueKey = async (token) => {
+  const r = await fetch(BASE + "/me/mcp-key", { method: "POST", headers: authed(token) });
+  assert.equal(r.status, 201);
+  return (await r.json()).key;
+};
+
+test("개인 연결 주소: 발급·재발급(이전 키 막힘)·로그인 필요", async () => {
+  assert.equal((await fetch(BASE + "/me/mcp-key", { method: "POST" })).status, 401);
+  const tk = devToken("keyuser", "키주인");
+  assert.equal((await (await fetch(BASE + "/me/mcp-key", { headers: authed(tk) })).json()).issuedAt, null);
+  const k1 = await issueKey(tk);
+  assert.match(k1, /^bk_[A-Za-z0-9_-]{20,}$/);
+  assert.ok((await (await fetch(BASE + "/me/mcp-key", { headers: authed(tk) })).json()).issuedAt);
+  assert.match((await keyedRpc(k1, "list_my_batons", {})).content[0].text, /키주인 님의 바톤이 아직 없어요/);
+  const k2 = await issueKey(tk);
+  assert.notEqual(k1, k2);
+  const old = await keyedRpc(k1, "list_my_batons", {});
+  assert.equal(old.isError, true);
+  assert.match(old.content[0].text, /만료됐거나 잘못됐어요/);
+  assert.ok(!(await keyedRpc(k2, "list_my_batons", {})).isError);
+});
+
+test("내 바톤 목록: 만들기·이어 붙이기·받기가 기록되고 남의 목록에는 안 보임", async () => {
+  const jy = devToken("listjy", "재엽");
+  const gy = devToken("listgy", "가윤");
+  const kj = await issueKey(jy);
+  const kg = await issueKey(gy);
+
+  // 키 없이 부르면 연결 주소 안내
+  const anon = await callTool("list_my_batons", {});
+  assert.equal(anon.isError, true);
+  assert.match(anon.content[0].text, /개인 연결 주소/);
+
+  // 가윤: MCP로 카드 만들기 (작성자는 자동으로 가윤, 내 카드에도 나옴)
+  const made = await keyedRpc(kg, "create_card", { title: "가윤 출발 카드", prompt: "p1", answer: "a1" });
+  const id = made.content[0].text.match(/카드 ID: (\S+)/)[1];
+  const card = await (await fetch(`${BASE}/cards/${id}`)).json();
+  assert.equal(card.author, "가윤");
+  const mine = await (await fetch(BASE + "/me/cards", { headers: authed(gy) })).json();
+  assert.ok(mine.cards.some((c) => c.id === id));
+
+  // 재엽: 링크로 받기 → 목록에 "받아 봄"
+  await keyedRpc(kj, "get_card", { card: id });
+  let list = (await keyedRpc(kj, "list_my_batons", {})).content[0].text;
+  assert.match(list, /1\. 「가윤 출발 카드」/);
+  assert.match(list, /받아 봄/);
+
+  // 재엽: 이어 붙이기 → 역할·주자 수 갱신, 작성자 자동
+  const added = await keyedRpc(kj, "add_entry", { card: id, prompt: "이어진 질문", answer: "이어진 답" });
+  assert.ok(!added.isError, added.content[0].text);
+  list = (await keyedRpc(kj, "list_my_batons", {})).content[0].text;
+  assert.match(list, /이어 달리기 1번 붙임/);
+  assert.match(list, /주자 1명 · 마지막 주자: 재엽/);
+  assert.match(list, /출발: 가윤/);
+
+  // 가윤 목록: 출발(내가 만듦), 재엽만 받아 본 카드는 가윤 목록에 없음
+  const other = await post("/cards", { title: "익명 카드", prompt: "q", answer: "w" });
+  await keyedRpc(kj, "get_card", { card: (await other.json()).id });
+  const gl = (await keyedRpc(kg, "list_my_batons", {})).content[0].text;
+  assert.match(gl, /출발\(내가 만듦\)/);
+  assert.doesNotMatch(gl, /익명 카드/);
+  assert.match((await keyedRpc(kj, "list_my_batons", {})).content[0].text, /1\. 「익명 카드」/); // 최근 활동 순
+});
+
+test("내 바톤 목록: 웹에서 로그인해 만든 카드도 기록", async () => {
+  const tk = devToken("webuser", "웹사용자");
+  const key = await issueKey(tk);
+  const r = await fetch(BASE + "/cards", { method: "POST", headers: { "Content-Type": "application/json", ...authed(tk) }, body: JSON.stringify({ title: "웹에서 만든 카드", prompt: "p", answer: "a" }) });
+  assert.equal(r.status, 201);
+  const list = (await keyedRpc(key, "list_my_batons", {})).content[0].text;
+  assert.match(list, /「웹에서 만든 카드」/);
+  assert.match(list, /출발\(내가 만듦\)/);
 });

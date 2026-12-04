@@ -6,7 +6,10 @@
 //   GET  /cards/{id}            카드 조회
 //   GET  /cards/{id}/messages   채팅 기록 (최근 100개)
 //   GET  /me/cards              내가 만든 카드 목록 (구글 로그인 필요, Authorization: Bearer {Cognito ID 토큰})
-//   POST /mcp                   MCP 서버 (Streamable HTTP, JSON 응답) — AI가 카드·채팅을 직접 읽고 쓰기
+//   GET  /me/mcp-key            내 AI 연결 주소 발급 여부 → { issuedAt } (로그인 필요)
+//   POST /me/mcp-key            내 AI 연결 키 (새로) 발급 → { key } — 이전 키는 바로 막힘 (로그인 필요)
+//   POST /mcp[?key=…]           MCP 서버 (Streamable HTTP, JSON 응답) — AI가 카드·채팅을 직접 읽고 쓰기
+//                               key(개인 연결 키)가 있으면 사용자를 알아보고 "내 바톤 목록"을 쓸 수 있음
 //
 // WebSocket API (API Gateway WebSocket API)
 //   $connect     ?cardId=...&name=...   카드 채팅방 입장
@@ -21,6 +24,7 @@
 //   { type: "entry", entry: {...} }      카드에 "이어 달리기" 대화가 붙었을 때 (MCP add_entry)
 //
 // 환경 변수: CARDS_TABLE, MESSAGES_TABLE, CONNECTIONS_TABLE
+//            (선택) MEMBERS_TABLE  내 바톤 목록·개인 연결 키 (pk, sk) — 없으면 그 기능만 꺼짐
 //            (선택) COGNITO_ISSUER     https://cognito-idp.{region}.amazonaws.com/{userPoolId} — 로그인(구글) 사용 시
 //            (선택) COGNITO_CLIENT_ID  Cognito 앱 클라이언트 ID
 //            (선택) APP_URL      화면 주소 — MCP가 공유 링크를 만들 때 사용
@@ -96,6 +100,10 @@ export function cleanName(name) {
   return n || "익명";
 }
 
+// 개인 연결 키: 원문은 사용자에게 한 번만 보여 주고, 서버에는 해시만 저장한다
+export const hashKey = (key) => createHash("sha256").update(String(key)).digest("hex");
+export const newMcpKey = () => "bk_" + randomBytes(24).toString("base64url");
+
 // 같은 밀리초에 온 메시지도 순서가 유지되도록 정렬 키를 만든다
 function messageSortKey(now = Date.now()) {
   return `${String(now).padStart(13, "0")}#${newId(4)}`;
@@ -151,7 +159,7 @@ export async function devVerifyToken(token) {
 }
 
 // ---------------- MCP 정의 ----------------
-const SERVER_VERSION = "0.6.1";
+const SERVER_VERSION = "0.7.0";
 // 앞쪽이 기본값. 클라이언트가 요청한 버전이 목록에 있으면 그대로 맞춘다.
 const MCP_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MCP_INSTRUCTIONS =
@@ -162,11 +170,16 @@ const MCP_INSTRUCTIONS =
   "[사용자 명령어]\n" +
   "- 「!바톤카드만들기」: 지금까지 이 대화에서 사용자가 AI에게 물은 핵심 질문을 prompt로, 그에 대한 AI 답변을 answer로, 맥락·팀원에게 할 말을 memo로 정리하세요. " +
   "제목·사용한 AI까지 미리보기로 보여 주고 \"이대로 만들까요?\"라고 물은 뒤, 사용자가 확인하면 create_card를 호출해 공유 링크를 알려 주세요. 명령어 뒤에 덧붙인 말(예: 제목, 메모)이 있으면 반영하세요.\n" +
-  "- 「!바톤받기 {링크 또는 카드 ID}」: get_card로 카드를 읽고 아래 [바톤 이어받기 요약]만 보여 주세요. 아무것도 저장하지 않습니다.\n" +
-  "- 「!바톤카드추가 {링크 또는 카드 ID}」: get_card로 카드를 먼저 읽고 [바톤 이어받기 요약]을 보여 주세요. " +
+  "- 「!바톤이어받기」: list_my_batons로 내 바톤 목록을 불러와 번호·제목·내 역할·주자 수·마지막 활동을 보여 주고 \"어떤 바톤을 이어받을까요?\"라고 물으세요. " +
+  "사용자가 번호나 제목으로 고르면 get_card로 읽고 [바톤 이어받기 요약]을 보여 준 뒤 \"이어서 무엇을 하실 건가요?\"라고 물으세요. 고른 카드를 이 대화의 '지금 이어받은 바톤'으로 기억하세요. " +
+  "list_my_batons가 개인 연결 주소가 없다고 알려 주면 그 안내를 그대로 전하고, 링크가 있으면 「!바톤받기 {링크}」로 받을 수 있다고 알려 주세요.\n" +
+  "- 「!바톤받기 {링크 또는 카드 ID}」: get_card로 카드를 읽고 아래 [바톤 이어받기 요약]만 보여 주세요. 아무것도 저장하지 않습니다. 이 카드를 '지금 이어받은 바톤'으로 기억하세요.\n" +
+  "- 「!바톤카드추가 [링크 또는 카드 ID]」: 링크를 생략하면 이 대화에서 '지금 이어받은 바톤'(없으면 이 대화에서 만든 카드)에 붙이세요. 둘 다 없으면 「!바톤이어받기」처럼 목록부터 보여 주고 고르게 하세요. " +
+  "get_card로 카드를 먼저 읽고 [바톤 이어받기 요약]을 보여 주세요(방금 요약을 보여 줬다면 생략). " +
   "그 카드 이후로 이 대화에서 사용자가 실제로 한 질문과 받은 답변이 있으면 그것을 prompt·answer·memo로 정리해 미리보기로 보여 주고, 사용자가 확인하면 add_entry로 이어 붙이세요. " +
   "아직 이어서 한 작업이 없으면 요약 뒤에 \"이어서 무엇을 하실 건가요? 작업을 마치면 다시 !바톤카드추가 라고 해 주세요.\"라고만 묻고 저장하지 마세요. " +
-  "사용자가 묻지 않은 질문을 지어내 prompt로 넣지 마세요. 링크가 없으면 어느 카드인지 물어보세요.\n" +
+  "사용자가 묻지 않은 질문을 지어내 prompt로 넣지 마세요.\n" +
+  "- 개인 연결 주소로 연결돼 있으면 작성자 이름은 서버가 채우므로 author를 비워도 됩니다.\n" +
   "- 미리보기 없이 바로 저장하지 마세요. 사용자가 고치라고 하면 고친 미리보기를 다시 보여 주세요.\n\n" +
   "[바톤 이어받기 요약] 앞사람들이 일을 어떻게 진행했는지를 순서대로 보여 주는 것이 목적입니다. AI의 의견·평가·제안·다음 할 일 추천은 넣지 마세요.\n" +
   "- 출발(원래 카드)과 🏃 이어 달리기 각 주자마다: 누가(작성자, 없으면 익명) · 사용한 AI · 무엇을 물었는지(프롬프트 한 줄) · 어떤 결과를 얻었는지(답변 핵심 1~3줄, 답변에 있는 내용만) · 남긴 메모(그대로 인용).\n" +
@@ -254,6 +267,14 @@ const MCP_TOOLS = [
   },
 ];
 
+MCP_TOOLS.unshift({
+  name: "list_my_batons",
+  title: "내 바톤 목록",
+  description: "내가 만들었거나, 이어 붙였거나, 받아 본 바톤 카드 목록을 최근 활동 순으로 보여 줍니다. 사용자가 「!바톤이어받기」라고 하거나 내 바톤 목록을 물을 때 사용하세요. 개인 연결 주소(…/mcp?key=…)로 연결돼 있어야 합니다.",
+  inputSchema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 30, description: "몇 개까지 (기본 15)" } } },
+  annotations: { readOnlyHint: true, openWorldHint: false },
+});
+
 class ToolError extends Error {}
 const rpcResult = (id, result) => ({ jsonrpc: "2.0", id, result });
 const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
@@ -312,7 +333,9 @@ function formatMessages(messages, heading) {
 // ---------------- 앱 (저장소·전송 함수를 주입받아 로컬/AWS 공용) ----------------
 // store: putCard, getCard, addEntry(cardId, entry) → "added" | "duplicate" | "missing",
 //        putMessage, listMessages, putConnection, getConnection,
-//        deleteConnection, listConnections(cardId)
+//        deleteConnection, listConnections(cardId),
+//        (선택) touchMember(userId, cardId, { title, owner, run }), listMembers(userId),
+//               setMcpKey(userId, name, hash), getMcpKeyUser(hash), getMcpKeyInfo(userId)
 // send(connectionId, data, event) → 연결이 끊겼으면 false
 export function makeApp({ store, send, verifyToken = async () => null }) {
   const CORS = {
@@ -329,6 +352,18 @@ export function makeApp({ store, send, verifyToken = async () => null }) {
   // 공개 응답에서 로그인 정보(소유자 ID)는 뺀다
   const publicCard = ({ ownerId, ownerName, entryIds, ...card }) => card;
   const AUTH_EXPIRED = "로그인이 만료됐어요. 다시 로그인해 주세요.";
+  const NEED_LOGIN = "로그인이 필요해요. 구글로 로그인해 주세요.";
+  const membersOn = typeof store.touchMember === "function";
+
+  // 내 바톤 목록에 기록 (실패해도 본 작업은 계속)
+  async function touch(user, card, flags = {}) {
+    if (!user || !membersOn) return;
+    try {
+      await store.touchMember(user.sub, card.id, { title: card.title, ...flags });
+    } catch (err) {
+      console.error("member touch error", err);
+    }
+  }
 
   // Authorization 헤더 → { user } (없으면 user: null, 있는데 틀리면 invalid: true)
   async function readUser(event) {
@@ -349,12 +384,24 @@ export function makeApp({ store, send, verifyToken = async () => null }) {
 
       if (method === "GET" && /\/me\/cards\/?$/.test(path)) {
         const { user } = await readUser(event);
-        if (!user) return res(401, { error: "로그인이 필요해요. 구글로 로그인해 주세요." });
+        if (!user) return res(401, { error: NEED_LOGIN });
         const cards = await store.listCardsByOwner(user.sub, 100);
         return res(200, {
           user: { name: user.name, email: user.email },
           cards: cards.map((c) => ({ id: c.id, title: c.title, aiTool: c.aiTool, memo: c.memo, createdAt: c.createdAt })),
         });
+      }
+
+      if (/\/me\/mcp-key\/?$/.test(path)) {
+        const { user } = await readUser(event);
+        if (!user) return res(401, { error: NEED_LOGIN });
+        if (!membersOn) return res(503, { error: "아직 AI 연결 기능이 준비되지 않았어요. 잠시 후 다시 시도해 주세요." });
+        if (method === "GET") return res(200, { issuedAt: (await store.getMcpKeyInfo(user.sub))?.createdAt || null });
+        if (method !== "POST") return res(405, { error: "지원하지 않는 요청입니다." });
+        const key = newMcpKey();
+        await store.setMcpKey(user.sub, user.name, hashKey(key));
+        console.log("mcp key issued");
+        return res(201, { key });
       }
 
       if (method === "POST" && /\/cards\/?$/.test(path)) {
@@ -367,13 +414,14 @@ export function makeApp({ store, send, verifyToken = async () => null }) {
         const item = { id: newId(), ...card, createdAt: new Date().toISOString() };
         if (user) Object.assign(item, { ownerId: user.sub, ownerName: user.name });
         await store.putCard(item);
+        await touch(user, item, { owner: true });
         console.log("card created", item.id, user ? "by user" : "anonymous");
         return res(201, { id: item.id });
       }
 
       if (/\/mcp\/?$/.test(path)) {
         if (method !== "POST") return { ...res(405, { error: "MCP는 POST로만 호출할 수 있습니다." }), headers: { ...res(405, {}).headers, Allow: "POST" } };
-        return await mcp(bodyText(event));
+        return await mcp(bodyText(event), event);
       }
 
       // ID 형식이 틀린 링크도 "카드 없음"으로 안내한다
@@ -417,7 +465,17 @@ export function makeApp({ store, send, verifyToken = async () => null }) {
 
   // ---- MCP (Model Context Protocol) ----
   // Streamable HTTP의 "상태 없음 + JSON 응답" 방식. 세션·SSE 없이 요청 하나에 응답 하나.
-  async function mcp(raw) {
+  // ?key=… → { user } / 키가 틀리면 keyInvalid
+  async function mcpUser(event) {
+    const q = event?.queryStringParameters || Object.fromEntries(new URLSearchParams(event?.rawQueryString || ""));
+    const key = String(q.key || "").trim();
+    if (!key) return { user: null };
+    if (!membersOn) return { user: null };
+    const found = await store.getMcpKeyUser(hashKey(key)).catch((err) => { console.error("mcp key lookup error", err); return null; });
+    return found ? { user: { sub: found.userId, name: found.name } } : { user: null, keyInvalid: true };
+  }
+
+  async function mcp(raw, event) {
     const json = (statusCode, data) => ({
       statusCode,
       headers: { "Content-Type": "application/json; charset=utf-8", ...CORS },
@@ -425,15 +483,16 @@ export function makeApp({ store, send, verifyToken = async () => null }) {
     });
     const req = parseJson(raw);
     if (req === undefined) return json(400, rpcError(null, -32700, "JSON 형식이 올바르지 않습니다."));
+    const ctx = await mcpUser(event);
     if (Array.isArray(req)) {
-      const out = (await Promise.all(req.map(handleRpc))).filter(Boolean);
+      const out = (await Promise.all(req.map((r) => handleRpc(r, ctx)))).filter(Boolean);
       return out.length ? json(200, out) : json(202);
     }
-    const out = await handleRpc(req);
+    const out = await handleRpc(req, ctx);
     return out ? json(200, out) : json(202); // 알림(id 없음)은 본문 없이 202
   }
 
-  async function handleRpc(req) {
+  async function handleRpc(req, ctx = {}) {
     const isNotification = !req || req.id === undefined || req.id === null;
     if (!req || req.jsonrpc !== "2.0" || typeof req.method !== "string") {
       return isNotification ? null : rpcError(req.id, -32600, "잘못된 요청입니다.");
@@ -458,7 +517,7 @@ export function makeApp({ store, send, verifyToken = async () => null }) {
           const tool = TOOL_HANDLERS[req.params?.name];
           if (!tool) return rpcError(req.id, -32602, `알 수 없는 도구입니다: ${req.params?.name}`);
           try {
-            const text = await tool(req.params?.arguments || {});
+            const text = await tool(req.params?.arguments || {}, ctx);
             return rpcResult(req.id, { content: [{ type: "text", text }] });
           } catch (err) {
             if (!(err instanceof ToolError)) throw err;
@@ -482,8 +541,40 @@ export function makeApp({ store, send, verifyToken = async () => null }) {
   }
 
   const TOOL_HANDLERS = {
-    async get_card({ card, include_messages = true }) {
+    async list_my_batons({ limit = 15 } = {}, { user, keyInvalid } = {}) {
+      if (keyInvalid) throw new ToolError("개인 연결 주소가 만료됐거나 잘못됐어요. 바톤 웹사이트에서 구글로 로그인 → 「🔗 내 AI 연결」에서 새 주소를 받아 커넥터 주소를 바꿔 주세요.");
+      if (!user || !membersOn) {
+        throw new ToolError("지금은 누구인지 알 수 없는 연결이라 내 바톤 목록을 볼 수 없어요. 바톤 웹사이트에서 구글로 로그인 → 「🔗 내 AI 연결」에서 개인 연결 주소를 받아 Claude 커넥터 주소로 넣어 주세요. " +
+          "(링크가 있으면 「!바톤받기 {링크}」로 바로 받을 수 있어요)" + (process.env.APP_URL ? `\n- 연결 주소 받는 곳: ${process.env.APP_URL.replace(/\/+$/, "")}/?view=connect` : ""));
+      }
+      const n = Math.min(Math.max(Number(limit) || 15, 1), 30);
+      const members = (await store.listMembers(user.sub)).slice(0, n);
+      if (!members.length) return `${user.name} 님의 바톤이 아직 없어요. 「!바톤카드만들기」로 새 카드를 만들거나, 팀원이 보낸 링크를 「!바톤받기 {링크}」로 받아 보세요.`;
+      const cards = await Promise.all(members.map((m) => store.getCard(m.cardId).catch(() => null)));
+      const lines = [`# ${user.name} 님의 바톤 (최근 활동 순)`];
+      let no = 0;
+      members.forEach((m, i) => {
+        const c = cards[i];
+        if (!c) return;
+        no += 1;
+        const entries = c.entries || [];
+        const role = [m.owner ? "출발(내가 만듦)" : "", m.runs ? `이어 달리기 ${m.runs}번 붙임` : ""].filter(Boolean).join(" · ") || "받아 봄";
+        const last = entries.length ? entries[entries.length - 1] : null;
+        const link = shareLink(c.id);
+        lines.push(
+          "",
+          `${no}. 「${c.title}」`,
+          `   - 카드 ID: ${c.id}` + (link ? ` / 링크: ${link}` : ""),
+          `   - 내 역할: ${role}`,
+          `   - 출발: ${c.author || "(익명)"} · 주자 ${entries.length}명` + (last ? ` · 마지막 주자: ${last.author || "(익명)"} (${last.createdAt})` : ` · 만든 시각: ${c.createdAt}`),
+          `   - 내 마지막 활동: ${m.lastAt}`,
+        );
+      });
+      return lines.join("\n");
+    },
+    async get_card({ card, include_messages = true }, { user } = {}) {
       const c = await findCard(card);
+      await touch(user, c);
       let text = formatCard(c);
       if (include_messages) {
         const messages = await store.listMessages(c.id, 20);
@@ -504,7 +595,8 @@ export function makeApp({ store, send, verifyToken = async () => null }) {
       const m = await postMessage(c.id, { name: cleanName(name || "🤖 AI"), clientId: "mcp", text: body });
       return `「${c.title}」 채팅방에 "${m.name}" 이름으로 메시지를 남겼어요. (${m.createdAt})`;
     },
-    async create_card(args) {
+    async create_card(args, { user } = {}) {
+      if (user && !String(args.author ?? "").trim()) args = { ...args, author: user.name };
       const { card, error } = validateCard(args);
       if (error) throw new ToolError(error);
       // 응답이 중간에 끊겨(예: 502) AI가 다시 시도해도 카드가 두 개 생기지 않도록, 내용으로 ID를 정한다
@@ -512,15 +604,18 @@ export function makeApp({ store, send, verifyToken = async () => null }) {
       const existing = await store.getCard(id);
       const item = existing || { id, ...card, createdAt: new Date().toISOString() };
       if (!existing) {
+        if (user) Object.assign(item, { ownerId: user.sub, ownerName: user.name });
         await store.putCard(item);
-        console.log("card created", item.id, "via mcp");
+        console.log("card created", item.id, "via mcp", user ? "by user" : "anonymous");
       }
+      await touch(user, item, { owner: !existing || existing.ownerId === user?.sub });
       const link = shareLink(item.id);
       return (existing ? "같은 내용의 카드가 이미 있어서 새로 만들지 않았어요." : "카드를 만들었어요.") +
         `\n- 제목: ${item.title}\n- 카드 ID: ${item.id}` + (link ? `\n- 공유 링크: ${link}` : "");
     },
-    async add_entry({ card, ...args }) {
+    async add_entry({ card, ...args }, { user } = {}) {
       const c = await findCard(card);
+      if (user && !String(args.author ?? "").trim()) args = { ...args, author: user.name };
       const { card: fields, error } = validateCard(args, ENTRY_LIMITS, ENTRY_LABELS);
       if (error) throw new ToolError(error);
       const entry = { id: entryId(c.id, fields), ...fields, createdAt: new Date().toISOString() };
@@ -537,6 +632,7 @@ export function makeApp({ store, send, verifyToken = async () => null }) {
       if (result === "missing") throw new ToolError("카드를 찾을 수 없습니다. 바톤 공유 링크나 카드 ID를 확인해 주세요.");
       if (result === "duplicate") return `같은 내용이 이미 「${c.title}」에 붙어 있어서 다시 붙이지 않았어요.` + tail;
       console.log("entry added", c.id, entry.id);
+      await touch(user, c, { run: true });
       await broadcast(c.id, { type: "entry", entry });
       return `「${c.title}」에 🏃 이어 달리기 ${entries.length + 1}번을 붙였어요. 카드를 열어 둔 팀원 화면에도 바로 보여요.` + tail;
     },
@@ -624,6 +720,7 @@ async function getAwsApp() {
   const CARDS = process.env.CARDS_TABLE || process.env.TABLE_NAME;
   const MESSAGES = process.env.MESSAGES_TABLE;
   const CONNS = process.env.CONNECTIONS_TABLE;
+  const MEMBERS = process.env.MEMBERS_TABLE;
 
   const store = {
     putCard: (Item) => doc.send(new PutCommand({ TableName: CARDS, Item, ConditionExpression: "attribute_not_exists(id)" })),
@@ -679,6 +776,43 @@ async function getAwsApp() {
       return out.Items || [];
     },
   };
+
+  // 내 바톤 목록·개인 연결 키 (MEMBERS_TABLE: pk, sk)
+  //   u#{sub} / c#{cardId}  → title, owner, runs, lastAt   (내가 만들었거나 붙였거나 받아 본 카드)
+  //   u#{sub} / key         → hash, createdAt               (지금 쓰는 연결 키)
+  //   k#{hash} / key        → userId, name, createdAt       (키 → 사용자)
+  if (MEMBERS) {
+    Object.assign(store, {
+      touchMember: async (userId, cardId, { title, owner, run }) => {
+        const names = { "#t": "title", "#l": "lastAt", "#c": "cardId" };
+        const values = { ":t": title, ":l": new Date().toISOString(), ":c": cardId };
+        let expr = "SET #t = :t, #l = :l, #c = :c";
+        if (owner) { names["#o"] = "owner"; values[":o"] = true; expr += ", #o = :o"; }
+        if (run) { names["#r"] = "runs"; values[":one"] = 1; expr += " ADD #r :one"; }
+        await doc.send(new UpdateCommand({
+          TableName: MEMBERS, Key: { pk: `u#${userId}`, sk: `c#${cardId}` },
+          UpdateExpression: expr, ExpressionAttributeNames: names, ExpressionAttributeValues: values,
+        }));
+      },
+      listMembers: async (userId) => {
+        const out = await doc.send(new QueryCommand({
+          TableName: MEMBERS,
+          KeyConditionExpression: "pk = :p AND begins_with(sk, :c)",
+          ExpressionAttributeValues: { ":p": `u#${userId}`, ":c": "c#" },
+        }));
+        return (out.Items || []).sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)));
+      },
+      getMcpKeyInfo: async (userId) => (await doc.send(new GetCommand({ TableName: MEMBERS, Key: { pk: `u#${userId}`, sk: "key" } }))).Item,
+      setMcpKey: async (userId, name, hash) => {
+        const old = (await doc.send(new GetCommand({ TableName: MEMBERS, Key: { pk: `u#${userId}`, sk: "key" } }))).Item;
+        const createdAt = new Date().toISOString();
+        await doc.send(new PutCommand({ TableName: MEMBERS, Item: { pk: `k#${hash}`, sk: "key", userId, name, createdAt } }));
+        await doc.send(new PutCommand({ TableName: MEMBERS, Item: { pk: `u#${userId}`, sk: "key", hash, createdAt } }));
+        if (old?.hash && old.hash !== hash) await doc.send(new DeleteCommand({ TableName: MEMBERS, Key: { pk: `k#${old.hash}`, sk: "key" } }));
+      },
+      getMcpKeyUser: async (hash) => (await doc.send(new GetCommand({ TableName: MEMBERS, Key: { pk: `k#${hash}`, sk: "key" } }))).Item,
+    });
+  }
 
   const clients = new Map();
   async function send(connectionId, data, event) {

@@ -609,6 +609,54 @@
     }
   }
 
+  // ---------- 내 AI 연결 ----------
+  async function initConnect() {
+    $("connect-view").hidden = false;
+    document.title = "내 AI 연결 — 바톤";
+    const loading = $("connect-loading");
+    const fail = (msg) => { loading.hidden = true; $("connect-error").textContent = msg; $("connect-error").hidden = false; };
+    if (!auth.enabled) return fail("이 사이트에는 아직 로그인이 설정되지 않았어요.");
+    if (!auth.user()) {
+      loading.hidden = true;
+      $("connect-login").hidden = false;
+      $("connect-login-btn").addEventListener("click", () => auth.login());
+      return;
+    }
+    const status = $("connect-status");
+    const issueBtn = $("connect-issue");
+    const showStatus = (issuedAt) => {
+      status.textContent = issuedAt
+        ? `${new Date(issuedAt).toLocaleString("ko-KR")}에 받은 연결 주소가 있어요. 주소는 보안상 다시 보여 드릴 수 없어요. 잃어버렸거나 바꾸고 싶으면 새로 받으세요.`
+        : "아직 연결 주소를 받지 않았어요.";
+      issueBtn.textContent = issuedAt ? "새 연결 주소 받기 (이전 주소는 막혀요)" : "연결 주소 받기";
+    };
+    try {
+      const { issuedAt } = await api("/me/mcp-key");
+      loading.hidden = true;
+      $("connect-box").hidden = false;
+      showStatus(issuedAt);
+    } catch (ex) {
+      return fail(ex.message);
+    }
+    issueBtn.addEventListener("click", async () => {
+      issueBtn.disabled = true;
+      try {
+        const { key } = await api("/me/mcp-key", { method: "POST" });
+        const url = `${API.replace(/\/+$/, "")}/mcp?key=${encodeURIComponent(key)}`;
+        $("connect-url").value = url;
+        $("connect-result").hidden = false;
+        showStatus(new Date().toISOString());
+        toast((await copyText(url)) ? "연결 주소를 복사했어요" : "주소를 직접 선택해 복사해 주세요");
+      } catch (ex) {
+        toast(ex.message);
+      } finally {
+        issueBtn.disabled = false;
+      }
+    });
+    $("connect-copy").addEventListener("click", async () =>
+      toast((await copyText($("connect-url").value)) ? "연결 주소를 복사했어요" : "복사에 실패했어요. 직접 선택해 복사해 주세요"));
+  }
+
   // ---------- 시작 ----------
   (async () => {
     await auth.handleRedirect(); // 구글 로그인에서 돌아온 경우 토큰 받기
@@ -617,6 +665,7 @@
     const id = params.get("id");
     if (id) initView(id);
     else if (params.get("view") === "mine") initMine();
+    else if (params.get("view") === "connect") initConnect();
     else initCreate();
   })();
 

@@ -17,6 +17,9 @@ process.env.APP_URL ||= `http://localhost:${PORT}`; // MCP가 만드는 공유 �
 const cards = new Map();
 const messages = new Map(); // cardId → []
 const conns = new Map(); // connectionId → { connectionId, cardId, name }
+const members = new Map(); // "userId|cardId" → { title, owner, runs, lastAt }
+const keys = new Map(); // 키 해시 → { userId, name, createdAt }
+const userKeys = new Map(); // userId → { hash, createdAt }
 const store = {
   putCard: async (c) => void cards.set(c.id, c),
   getCard: async (id) => cards.get(id),
@@ -40,6 +43,26 @@ const store = {
   getConnection: async (id) => conns.get(id),
   deleteConnection: async (id) => void conns.delete(id),
   listConnections: async (cardId) => [...conns.values()].filter((c) => c.cardId === cardId),
+  // 내 바톤 목록·개인 연결 키 (DynamoDB MEMBERS_TABLE 흉내)
+  touchMember: async (userId, cardId, { title, owner, run }) => {
+    const k = `${userId}|${cardId}`;
+    const m = members.get(k) || { userId, cardId, runs: 0 };
+    Object.assign(m, { title, lastAt: new Date().toISOString() });
+    if (owner) m.owner = true;
+    if (run) m.runs += 1;
+    members.set(k, m);
+  },
+  listMembers: async (userId) =>
+    [...members.values()].filter((m) => m.userId === userId).sort((a, b) => b.lastAt.localeCompare(a.lastAt)),
+  getMcpKeyInfo: async (userId) => userKeys.get(userId),
+  setMcpKey: async (userId, name, hash) => {
+    const old = userKeys.get(userId);
+    if (old) keys.delete(old.hash);
+    const createdAt = new Date().toISOString();
+    keys.set(hash, { userId, name, createdAt });
+    userKeys.set(userId, { hash, createdAt });
+  },
+  getMcpKeyUser: async (hash) => keys.get(hash),
 };
 
 // ---- WebSocket 전송 (API Gateway PostToConnection 흉내) ----
@@ -64,6 +87,8 @@ const server = http.createServer(async (req, res) => {
     for await (const chunk of req) body += chunk;
     const out = await app.http({
       rawPath: url.pathname.slice(4),
+      rawQueryString: url.search.slice(1),
+      queryStringParameters: Object.fromEntries(url.searchParams),
       requestContext: { http: { method: req.method } },
       headers: { authorization: req.headers.authorization || "" },
       body,

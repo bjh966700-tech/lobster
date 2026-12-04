@@ -18,6 +18,7 @@
       <button id="login-btn" class="ghost small" hidden>구글로 로그인</button>
       <span id="user-box" hidden>
         <a href="./?view=mine" id="mine-link">📂 내 카드</a>
+        <a href="./?view=connect" id="connect-link">🔗 내 AI 연결</a>
         <span id="user-name" class="muted"></span>
         <button id="logout-btn" class="ghost small">로그아웃</button>
       </span>
@@ -89,6 +90,36 @@
       </div>
       <p id="mine-empty" class="muted" hidden>아직 만든 카드가 없어요. <a href="./">카드 만들러 가기 →</a></p>
       <ul id="mine-list" class="mine-list"></ul>
+    </section>
+
+    <!-- 내 AI 연결 (로그인 필요) -->
+    <section id="connect-view" hidden>
+      <h1>🔗 내 AI 연결</h1>
+      <p class="sub">나만의 연결 주소를 Claude의 바톤 커넥터에 넣으면, Claude에서 <b>!바톤이어받기</b> 한 마디로 내 바톤 목록을 보고 골라서 이어받을 수 있어요.</p>
+      <p id="connect-loading" class="muted">불러오는 중…</p>
+      <p id="connect-error" class="error" hidden></p>
+      <div id="connect-login" class="created" hidden>
+        <p>연결 주소를 받으려면 로그인해 주세요.</p>
+        <button id="connect-login-btn" class="primary">구글로 로그인</button>
+      </div>
+      <div id="connect-box" class="created" hidden>
+        <p id="connect-status"></p>
+        <button id="connect-issue" class="primary">연결 주소 받기</button>
+        <div id="connect-result" hidden>
+          <p><b>✅ 내 연결 주소</b> — 지금만 보여 드려요. 바로 복사해 두세요.</p>
+          <div class="link-row">
+            <input id="connect-url" readonly />
+            <button id="connect-copy" class="primary">주소 복사</button>
+          </div>
+        </div>
+        <h2>Claude에 넣는 법</h2>
+        <ol class="steps">
+          <li>Claude <b>설정 → 커넥터</b>에서 기존 "바톤" 커넥터를 지우고, <b>커스텀 커넥터 추가</b>를 눌러요.</li>
+          <li>이름 <code>바톤</code>, 주소에 위 연결 주소를 붙여넣고 추가해요. (인증 없음)</li>
+          <li>새 대화에서 <b>!바톤이어받기</b> 라고 보내 보세요.</li>
+        </ol>
+        <p class="note">⚠️ 연결 주소는 비밀번호처럼 다뤄 주세요. 다른 사람이 알면 내 이름으로 카드를 쓸 수 있어요. 새로 받으면 이전 주소는 바로 막혀요.</p>
+      </div>
     </section>
 
     <!-- 카드 보기 -->
