@@ -2,7 +2,7 @@
 
 > 이 문서 하나만 읽으면 프로젝트를 이어서 개발할 수 있게 작성했습니다.
 > Claude Code, Kiro, Codex 등 어떤 에이전트든 **작업 전에 이 문서를 먼저 읽고**, 작업 후 바뀐 내용을 이 문서에 반영하세요.
-> 최종 갱신: 2026-12-02 (Sprint 2 진행 중 — MCP 배포·시험 완료, 구글 로그인 코드 완료·콘솔 설정 대기)
+> 최종 갱신: 2026-12-02 (Sprint 2 진행 중 — MCP 배포·시험 완료, 구글 로그인 콘솔 설정·배포 완료, 사람 확인 대기)
 
 ---
 
@@ -109,11 +109,14 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 - **MCP 502 대응 (12-02, 코드)**: Claude 앱에서 `create_card` 첫 호출이 502 Bad Gateway → 카드 생성 여부 확인 불가(목록 기능 없음). 원인 추정: 콘솔 기본 Lambda 제한 시간 3초 + 콜드 스타트(첫 호출 4.1초 측정). `create_card` ID를 내용 기반으로 바꿔 재시도해도 중복이 안 생기게 함(v0.4.1, 시험 9개 통과). 해당 카드는 이 세션에서 다시 만듦: 「디자인의 이해 팀플: A안 vs B안」 `ZnDhubHYYy`
 - **Lambda v0.4.1 재배포 (12-02, 콘솔·시드니)**: `lobster-api` 일반 구성 제한 시간 3초 → **10초**, 메모리 128 → **256MB**, 코드를 main의 `backend/index.mjs`(v0.4.1, `create_card` 중복 방지)로 교체. 배포본 확인: MCP `initialize` 서버 버전 0.4.1, `tools/list` 도구 4개, 기존 카드 조회 200, 없는 링크 404 안내
 - **구글 로그인 + 내 카드 (12-02, 코드)**: Cognito 관리형 로그인 → Google, Authorization Code + PKCE(라이브러리 없음), Lambda에서 RS256 ID 토큰 직접 검증(`makeCognitoVerifier`), 카드에 `ownerId` 저장(공개 응답 제외), `GET /me/cards`, 화면 "📂 내 카드"·로그인/로그아웃. 로컬은 이름만 입력하는 시험용 로그인. 자동 시험 12개 + Playwright로 로컬 로그인·내 카드·Cognito 왕복(가짜 서버) 확인. `config.js`에 값이 없으면 로그인 버튼이 숨겨져 기존 기능 영향 없음
+- **구글 로그인 콘솔 설정 (12-03~05, `docs/LOGIN.md` 1~6)**: Cognito 사용자 풀 `ap-southeast-2_gcLeiKUaS`(이름은 콘솔 자동 "User pool - acsdkj"), 앱 클라이언트 `baton-web` `22v7nsa4komfpm17echcu4h4ak`, 도메인 `https://ap-southeast-2gcleikuas.auth.ap-southeast-2.amazoncognito.com` / GCP 프로젝트 `baton`(`baton-516513`) — OAuth 동의 화면(외부·**테스트 중**, 테스트 사용자는 변재엽 계정만), 웹 클라이언트 `baton-cognito` / Cognito에 Google 공급자(범위 openid email profile, 매핑 email·email_verified·name), 앱 클라이언트 콜백·로그아웃 URL(배포 주소·localhost:3000), 인증 코드 부여 / DynamoDB `lobster-cards`에 GSI `byOwner`(ownerId, createdAt) / Lambda v0.5.0 + `COGNITO_ISSUER`·`COGNITO_CLIENT_ID` / `lobster-http`에 `GET /me/cards`(통합 `ro1ivm9`), CORS 헤더에 `authorization`. 구글 클라이언트 보안 비밀번호는 사람이 직접 Cognito에만 입력(어디에도 기록 안 함)
+- **배포본 확인 (12-05)**: 서버 v0.5.0, `GET /me/cards` 토큰 없음·잘못된 토큰 → 401 "로그인이 필요해요…", 기존 카드 조회 200(응답에 `ownerId` 없음), 없는 링크 404, Cognito 로그인 페이지에 "Sign in with Google" 표시(콜백 URL 허용 확인)
+- `frontend/config.js`에 `LOBSTER_AUTH`(Cognito 도메인·앱 클라이언트 ID) 입력 → 화면에 구글 로그인 버튼 활성화
 - 배포 주소 체크리스트 D: 실시간 채팅(두 탭)·새로고침 유지·안내 문구·CloudWatch·Billing 확인, AI용 복사 → Claude 붙여넣기로 맥락 전달 확인
 
 ### ⏳ 남은 일 — Sprint 2 (마감 12/7 00:00 예상)
-- [ ] **구글 로그인 콘솔 설정 (사람)**: `docs/LOGIN.md` 1~6 — Cognito 사용자 풀·Google OAuth 클라이언트·Google 연결, DynamoDB `byOwner` 인덱스, Lambda 코드·환경 변수(`COGNITO_ISSUER`, `COGNITO_CLIENT_ID`), API `GET /me/cards`·CORS `authorization`
-- [ ] Cognito 도메인·앱 클라이언트 ID를 받아 `frontend/config.js`의 `LOBSTER_AUTH` 채우고 push (에이전트) → `docs/LOGIN.md` 8 확인 목록
+- [ ] **사람이 확인**: `docs/LOGIN.md` 8 확인 목록 — 구글로 로그인 → 이름 표시, 로그인 상태로 카드 만들기 → 📂 내 카드, 다른 기기 같은 목록, 로그아웃, 비로그인 기능 그대로
+- [ ] 김가윤 Gmail을 Google OAuth 테스트 사용자에 추가하거나, 월요일 사용자 시험 전에 동의 화면 **앱 게시**(지금은 테스트 중이라 등록된 계정만 로그인 가능)
 - [ ] 팀 Notion에 GCP 사용 기록 (역할: 구글 로그인 OAuth 클라이언트만 / 이유 / 무료 조건)
 - [ ] 사람이 브라우저로 확인: 시험 카드 https://main.d2byt69swcwe5a.amplifyapp.com/?id=2UvQdc5pDz 를 열어 🤖 Claude 메시지가 보이는지, 그리고 카드를 열어 둔 채 Claude 앱에서 "채팅방에 남겨줘" → 새로고침 없이 뜨는지
 - [ ] `docs/IMPROVEMENTS.md` 2장에 11/30 사용자 피드백 채우기, 팀 Notion에 Sprint 2 Planning 작성
