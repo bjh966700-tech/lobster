@@ -132,6 +132,9 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 - [ ] (선택) 점검용 테스트 카드 2개 정리 여부 결정
 
 ### ⏭️ 미룬 일
+- **MCP로 카드 만들기·이어 붙이기 (12-05 사용자 결정, 다음에)**: Claude 채팅에서 `!바톤카드만들기`(create_card, 프롬프트·AI 답변·메모 미리보기 후 확인) / `!바톤카드추가`(새 도구 add_entry, 카드에 entries 배열 + list_append, 내용 기반 중복 방지, WebSocket `entry` 브로드캐스트, 화면에 "🏃 이어 달리기" 표시). MCP instructions·도구 설명에 "!" 규칙 명시, 선택으로 MCP prompts. 구현 프롬프트는 12-05 대화에서 작성함. 새 경로·테이블 없음 → push + Lambda 코드 교체만
+- **MCP 쓰기 권한 개선 (다음에)**: 1단계 편집 키(create_card가 키 발급, 해시만 저장, add_entry는 키 필요) + 항목 삭제 + API Gateway 스로틀링 → 2단계 MCP OAuth(Cognito, 기존 `makeCognitoVerifier` 재사용, Claude 커스텀 커넥터 OAuth 방식 먼저 시험) → 3단계 팀 공간·권한
+- (선택) Lambda 자동 배포: GitHub Actions + OIDC 역할(액세스 키 없이). IAM 역할 생성은 사람이 콘솔에서
 - Lambda 실행 역할을 자동 생성된 `PowerUserRole`(PowerUserAccess)에서 DynamoDB·ManageConnections만 허용하는 최소 권한 역할로 교체 — 콘솔 IAM JSON 편집기가 자동 입력을 받지 않아 인라인 정책을 못 넣었음 (사용자가 다음에 하기로 함)
 - (선택) Lambda 환경 변수 `ALLOW_ORIGIN`을 배포 주소로 좁히기
 
