@@ -38,7 +38,12 @@ else
   (cd "$tmp" && zip -X -q "$ZIP" index.mjs)
 fi
 
-local_sha="$(openssl dgst -sha256 -binary "$ZIP" | base64)"
+# Lambda CodeSha256 = zip의 SHA-256을 base64로 (빌드 이미지에 openssl이 없어 python/node로 계산)
+if command -v python3 >/dev/null 2>&1; then
+  local_sha="$(python3 -c 'import sys,hashlib,base64;print(base64.b64encode(hashlib.sha256(open(sys.argv[1],"rb").read()).digest()).decode())' "$ZIP")"
+else
+  local_sha="$(node -e 'const c=require("crypto"),f=require("fs");console.log(c.createHash("sha256").update(f.readFileSync(process.argv[1])).digest("base64"))' "$ZIP")"
+fi
 remote_sha="$(aws lambda get-function-configuration --function-name "$FN" --region "$REGION" --query CodeSha256 --output text)"
 if [ "$local_sha" = "$remote_sha" ]; then
   log "✅ 서버 코드 변경 없음 — 배포 건너뜀"
