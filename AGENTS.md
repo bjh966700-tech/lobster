@@ -123,6 +123,7 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
   - 화면: 머리말 "🔗 내 AI 연결" → `?view=connect` (발급 여부, 주소 받기·복사, Claude에 넣는 법, 비밀번호처럼 다루라는 안내)
   - 콘솔(시드니): DynamoDB `lobster-members`(pk·sk 문자열, 온디맨드), Lambda 환경 변수 `MEMBERS_TABLE`, `lobster-http`에 `ANY /me/mcp-key`(통합 `ro1ivm9`)
   - 시험 17개 통과, Playwright로 로컬 발급·복사·MCP 목록 확인. 배포본: 서버 0.7.0, 도구 6개, 키 없음/틀린 키 안내, `/me/mcp-key` 비로그인 401, 로그인 상태 연결 화면 "아직 연결 주소를 받지 않았어요" 표시(DynamoDB 읽기 정상). 실제 키 발급은 사람이 직접(비밀값)
+- **v0.7.1 (12-05, 코드)**: 사용자 요청 — 바톤 목록 번호가 헷갈림 → 번호 빼고 제목으로 고르기, 오른쪽에 **참여 인원**(출발한 사람 + 이어 달리기 주자, 이름 기준 `participants()`), `!바톤카드만들기`는 대화에서 처음이면 **카드에 표시할 이름부터 묻기**(이후 add_entry도 같은 이름). 구글 이름에 섞인 폭 없는 문자 제거(`visibleName`). 시험 18개 통과
 - **MCP 이어 달리기 v0.6.0 (12-04, 코드)**: 새 도구 `add_entry`(카드에 `entries` 배열 `list_append`, `entryIds` 문자열 집합 조건으로 동시 재시도 중복 방지, 카드당 30개·약 350KB 제한, WebSocket `entry` 브로드캐스트), `get_card`·"AI용 복사"에 이어 달리기 포함, 화면 "🏃 이어 달리기"(N번 주자, 실시간 추가). MCP `instructions`에 `!바톤카드만들기`(미리보기 → 확인 → create_card)·`!바톤카드추가 {링크}`(get_card → 미리보기 → 확인 → add_entry) 규칙. 자동 시험 14개 통과, Playwright로 실시간 표시·XSS 정리 확인. **새 경로·테이블·환경 변수 없음** → Lambda 코드만 바꾸면 됨(현재 실행 역할 PowerUserAccess라 `UpdateItem` 권한 있음)
 - 배포 주소 체크리스트 D: 실시간 채팅(두 탭)·새로고침 유지·안내 문구·CloudWatch·Billing 확인, AI용 복사 → Claude 붙여넣기로 맥락 전달 확인
 

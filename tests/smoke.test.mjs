@@ -89,6 +89,8 @@ test("MCP: 「!바톤카드만들기」·「!바톤카드추가」 규칙을 AI�
   assert.match(init.body.result.instructions, /!바톤받기/);
   assert.match(init.body.result.instructions, /바톤 이어받기 요약/);
   assert.match(init.body.result.instructions, /!바톤이어받기/);
+  assert.match(init.body.result.instructions, /참여 인원/);
+  assert.match(init.body.result.instructions, /카드에 표시할 이름을 알려 주세요/);
 });
 
 test("MCP: 카드에 이어 붙이기 → 화면 실시간 전달·조회·중복 방지", async () => {
@@ -312,7 +314,8 @@ test("내 바톤 목록: 만들기·이어 붙이기·받기가 기록되고 남
   // 재엽: 링크로 받기 → 목록에 "받아 봄"
   await keyedRpc(kj, "get_card", { card: id });
   let list = (await keyedRpc(kj, "list_my_batons", {})).content[0].text;
-  assert.match(list, /1\. 「가윤 출발 카드」/);
+  assert.match(list, /## 「가윤 출발 카드」/);
+  assert.doesNotMatch(list, /^\d+\. /m); // 번호 없음
   assert.match(list, /받아 봄/);
 
   // 재엽: 이어 붙이기 → 역할·주자 수 갱신, 작성자 자동
@@ -322,6 +325,7 @@ test("내 바톤 목록: 만들기·이어 붙이기·받기가 기록되고 남
   assert.match(list, /이어 달리기 1번 붙임/);
   assert.match(list, /주자 1명 · 마지막 주자: 재엽/);
   assert.match(list, /출발: 가윤/);
+  assert.match(list, /참여 인원: 2명 \(가윤, 재엽\)/);
 
   // 가윤 목록: 출발(내가 만듦), 재엽만 받아 본 카드는 가윤 목록에 없음
   const other = await post("/cards", { title: "익명 카드", prompt: "q", answer: "w" });
@@ -329,7 +333,15 @@ test("내 바톤 목록: 만들기·이어 붙이기·받기가 기록되고 남
   const gl = (await keyedRpc(kg, "list_my_batons", {})).content[0].text;
   assert.match(gl, /출발\(내가 만듦\)/);
   assert.doesNotMatch(gl, /익명 카드/);
-  assert.match((await keyedRpc(kj, "list_my_batons", {})).content[0].text, /1\. 「익명 카드」/); // 최근 활동 순
+  const order = (await keyedRpc(kj, "list_my_batons", {})).content[0].text;
+  assert.ok(order.indexOf("「익명 카드」") < order.indexOf("「가윤 출발 카드」")); // 최근 활동 순
+  assert.match(order, /참여 인원: 1명 \(익명\)/);
+});
+
+test("이름에 섞인 보이지 않는 문자는 지움", async () => {
+  const { visibleName, participants } = await import("../backend/index.mjs");
+  assert.equal(visibleName("\u200d변재엽(학부생)"), "변재엽(학부생)");
+  assert.deepEqual(participants({ author: "", entries: [{ author: "가윤" }, { author: "가윤" }, {}] }), ["익명", "가윤"]);
 });
 
 test("내 바톤 목록: 웹에서 로그인해 만든 카드도 기록", async () => {

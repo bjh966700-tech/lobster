@@ -101,6 +101,15 @@ export function cleanName(name) {
 }
 
 // 개인 연결 키: 원문은 사용자에게 한 번만 보여 주고, 서버에는 해시만 저장한다
+// 구글 이름 등에 섞인 보이지 않는 문자(폭 없는 공백 등) 제거
+export const visibleName = (s) => String(s ?? "").replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").replace(/\s+/g, " ").trim();
+
+// 카드에 참여한 사람: 출발한 사람 + 이어 달리기 주자 (이름 기준, 이름이 없으면 "익명" 한 명)
+export function participants(card) {
+  const names = [card.author, ...(card.entries || []).map((e) => e.author)].map((n) => visibleName(n) || "익명");
+  return [...new Set(names)];
+}
+
 export const hashKey = (key) => createHash("sha256").update(String(key)).digest("hex");
 export const newMcpKey = () => "bk_" + randomBytes(24).toString("base64url");
 
@@ -159,7 +168,7 @@ export async function devVerifyToken(token) {
 }
 
 // ---------------- MCP 정의 ----------------
-const SERVER_VERSION = "0.7.0";
+const SERVER_VERSION = "0.7.1";
 // 앞쪽이 기본값. 클라이언트가 요청한 버전이 목록에 있으면 그대로 맞춘다.
 const MCP_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MCP_INSTRUCTIONS =
@@ -169,9 +178,10 @@ const MCP_INSTRUCTIONS =
   "post_message·create_card·add_entry는 팀원 모두가 보는 곳에 글을 남기므로, 사용자가 요청했을 때만 사용하세요.\n\n" +
   "[사용자 명령어]\n" +
   "- 「!바톤카드만들기」: 지금까지 이 대화에서 사용자가 AI에게 물은 핵심 질문을 prompt로, 그에 대한 AI 답변을 answer로, 맥락·팀원에게 할 말을 memo로 정리하세요. " +
-  "제목·사용한 AI까지 미리보기로 보여 주고 \"이대로 만들까요?\"라고 물은 뒤, 사용자가 확인하면 create_card를 호출해 공유 링크를 알려 주세요. 명령어 뒤에 덧붙인 말(예: 제목, 메모)이 있으면 반영하세요.\n" +
-  "- 「!바톤이어받기」: list_my_batons로 내 바톤 목록을 불러와 번호·제목·내 역할·주자 수·마지막 활동을 보여 주고 \"어떤 바톤을 이어받을까요?\"라고 물으세요. " +
-  "사용자가 번호나 제목으로 고르면 get_card로 읽고 [바톤 이어받기 요약]을 보여 준 뒤 \"이어서 무엇을 하실 건가요?\"라고 물으세요. 고른 카드를 이 대화의 '지금 이어받은 바톤'으로 기억하세요. " +
+  "이 대화에서 아직 사용자 이름을 듣지 않았다면 미리보기 전에 \"카드에 표시할 이름을 알려 주세요.\"라고 먼저 묻고, 받은 이름을 author로 쓰세요(이후 이 대화의 add_entry에도 같은 이름 사용). " +
+  "제목·사용한 AI·작성자까지 미리보기로 보여 주고 \"이대로 만들까요?\"라고 물은 뒤, 사용자가 확인하면 create_card를 호출해 공유 링크를 알려 주세요. 명령어 뒤에 덧붙인 말(예: 제목, 메모)이 있으면 반영하세요.\n" +
+  "- 「!바톤이어받기」: list_my_batons로 내 바톤 목록을 불러와 번호 없이 표로 보여 주세요. 열 순서: 제목 · 내 역할 · 마지막 활동 · 참여 인원(맨 오른쪽, 예: \"2명 (재엽, 가윤)\"). 그리고 \"어떤 바톤을 이어받을까요? 제목으로 알려 주세요.\"라고 물으세요. " +
+  "사용자가 제목(일부만 말해도 됨)으로 고르면 get_card로 읽고 [바톤 이어받기 요약]을 보여 준 뒤 \"이어서 무엇을 하실 건가요?\"라고 물으세요. 고른 카드를 이 대화의 '지금 이어받은 바톤'으로 기억하세요. " +
   "list_my_batons가 개인 연결 주소가 없다고 알려 주면 그 안내를 그대로 전하고, 링크가 있으면 「!바톤받기 {링크}」로 받을 수 있다고 알려 주세요.\n" +
   "- 「!바톤받기 {링크 또는 카드 ID}」: get_card로 카드를 읽고 아래 [바톤 이어받기 요약]만 보여 주세요. 아무것도 저장하지 않습니다. 이 카드를 '지금 이어받은 바톤'으로 기억하세요.\n" +
   "- 「!바톤카드추가 [링크 또는 카드 ID]」: 링크를 생략하면 이 대화에서 '지금 이어받은 바톤'(없으면 이 대화에서 만든 카드)에 붙이세요. 둘 다 없으면 「!바톤이어받기」처럼 목록부터 보여 주고 고르게 하세요. " +
@@ -179,7 +189,7 @@ const MCP_INSTRUCTIONS =
   "그 카드 이후로 이 대화에서 사용자가 실제로 한 질문과 받은 답변이 있으면 그것을 prompt·answer·memo로 정리해 미리보기로 보여 주고, 사용자가 확인하면 add_entry로 이어 붙이세요. " +
   "아직 이어서 한 작업이 없으면 요약 뒤에 \"이어서 무엇을 하실 건가요? 작업을 마치면 다시 !바톤카드추가 라고 해 주세요.\"라고만 묻고 저장하지 마세요. " +
   "사용자가 묻지 않은 질문을 지어내 prompt로 넣지 마세요.\n" +
-  "- 개인 연결 주소로 연결돼 있으면 작성자 이름은 서버가 채우므로 author를 비워도 됩니다.\n" +
+  "- author를 비우면 개인 연결 주소의 구글 이름이 들어가지만, 사용자가 알려 준 이름이 있으면 항상 그 이름을 author로 넣으세요.\n" +
   "- 미리보기 없이 바로 저장하지 마세요. 사용자가 고치라고 하면 고친 미리보기를 다시 보여 주세요.\n\n" +
   "[바톤 이어받기 요약] 앞사람들이 일을 어떻게 진행했는지를 순서대로 보여 주는 것이 목적입니다. AI의 의견·평가·제안·다음 할 일 추천은 넣지 마세요.\n" +
   "- 출발(원래 카드)과 🏃 이어 달리기 각 주자마다: 누가(작성자, 없으면 익명) · 사용한 AI · 무엇을 물었는지(프롬프트 한 줄) · 어떤 결과를 얻었는지(답변 핵심 1~3줄, 답변에 있는 내용만) · 남긴 메모(그대로 인용).\n" +
@@ -372,7 +382,7 @@ export function makeApp({ store, send, verifyToken = async () => null }) {
     const token = raw.replace(/^Bearer\s+/i, "").trim();
     if (!token) return { user: null };
     const user = await verifyToken(token).catch((err) => { console.error("token verify error", err); return null; });
-    return user ? { user } : { user: null, invalid: true };
+    return user ? { user: { ...user, name: visibleName(user.name) || "익명" } } : { user: null, invalid: true };
   }
 
   // ---- HTTP ----
@@ -472,7 +482,7 @@ export function makeApp({ store, send, verifyToken = async () => null }) {
     if (!key) return { user: null };
     if (!membersOn) return { user: null };
     const found = await store.getMcpKeyUser(hashKey(key)).catch((err) => { console.error("mcp key lookup error", err); return null; });
-    return found ? { user: { sub: found.userId, name: found.name } } : { user: null, keyInvalid: true };
+    return found ? { user: { sub: found.userId, name: visibleName(found.name) || "익명" } } : { user: null, keyInvalid: true };
   }
 
   async function mcp(raw, event) {
@@ -551,23 +561,23 @@ export function makeApp({ store, send, verifyToken = async () => null }) {
       const members = (await store.listMembers(user.sub)).slice(0, n);
       if (!members.length) return `${user.name} 님의 바톤이 아직 없어요. 「!바톤카드만들기」로 새 카드를 만들거나, 팀원이 보낸 링크를 「!바톤받기 {링크}」로 받아 보세요.`;
       const cards = await Promise.all(members.map((m) => store.getCard(m.cardId).catch(() => null)));
-      const lines = [`# ${user.name} 님의 바톤 (최근 활동 순)`];
-      let no = 0;
+      const lines = [`# ${user.name} 님의 바톤 (최근 활동 순, 번호 없이 제목으로 고르기)`];
       members.forEach((m, i) => {
         const c = cards[i];
         if (!c) return;
-        no += 1;
+        const people = participants(c);
         const entries = c.entries || [];
         const role = [m.owner ? "출발(내가 만듦)" : "", m.runs ? `이어 달리기 ${m.runs}번 붙임` : ""].filter(Boolean).join(" · ") || "받아 봄";
         const last = entries.length ? entries[entries.length - 1] : null;
         const link = shareLink(c.id);
         lines.push(
           "",
-          `${no}. 「${c.title}」`,
+          `## 「${c.title}」`,
           `   - 카드 ID: ${c.id}` + (link ? ` / 링크: ${link}` : ""),
           `   - 내 역할: ${role}`,
           `   - 출발: ${c.author || "(익명)"} · 주자 ${entries.length}명` + (last ? ` · 마지막 주자: ${last.author || "(익명)"} (${last.createdAt})` : ` · 만든 시각: ${c.createdAt}`),
           `   - 내 마지막 활동: ${m.lastAt}`,
+          `   - 참여 인원: ${people.length}명 (${people.join(", ")})`,
         );
       });
       return lines.join("\n");
