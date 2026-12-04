@@ -86,6 +86,8 @@ test("MCP: 「!바톤카드만들기」·「!바톤카드추가」 규칙을 AI�
   assert.match(init.body.result.instructions, /!바톤카드만들기/);
   assert.match(init.body.result.instructions, /!바톤카드추가/);
   assert.match(init.body.result.instructions, /미리보기/);
+  assert.match(init.body.result.instructions, /!바톤받기/);
+  assert.match(init.body.result.instructions, /바톤 이어받기 요약/);
 });
 
 test("MCP: 카드에 이어 붙이기 → 화면 실시간 전달·조회·중복 방지", async () => {

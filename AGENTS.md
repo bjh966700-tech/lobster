@@ -2,7 +2,7 @@
 
 > 이 문서 하나만 읽으면 프로젝트를 이어서 개발할 수 있게 작성했습니다.
 > Claude Code, Kiro, Codex 등 어떤 에이전트든 **작업 전에 이 문서를 먼저 읽고**, 작업 후 바뀐 내용을 이 문서에 반영하세요.
-> 최종 갱신: 2026-12-05 (Sprint 2 진행 중 — 서버 자동 배포를 Amplify 빌드로 전환·설정 완료, MCP 이어 달리기(v0.6) 배포, 사람 확인 대기)
+> 최종 갱신: 2026-12-05 (Sprint 2 진행 중 — 서버 자동 배포(Amplify 빌드) 완료, MCP 이어 달리기 v0.6.1(바톤 이어받기 요약) 배포, 사람 확인 대기)
 
 ---
 
@@ -116,11 +116,12 @@ Sprint Planning 양식 항목: 팀과 시간(각자 작업 가능 시간) → �
 - **서버 자동 배포 워크플로 (12-04, 코드)**: `.github/workflows/deploy-lambda.yml` — main에 `backend/**` push(또는 수동 실행) → `npm test` → OIDC로 역할 빌리기(액세스 키 없음, 역할 ARN은 저장소 변수) → `backend/index.mjs` zip → `update-function-code` → 배포본 MCP `SERVER_VERSION`·`/cards/nope` 404 확인. 콘솔 설정 절차 `docs/CICD.md`. → **12-05 Amplify 빌드 방식으로 대체됨** (무료 플랜이 IAM OIDC 공급자를 막음)
 - **서버 자동 배포 = Amplify 빌드 (12-05, 코드+콘솔)**: `amplify.yml`(npm test → `scripts/deploy-lambda.sh` → frontend 배포). 스크립트는 `backend/index.mjs`를 날짜 고정 zip으로 만들어 배포본 `CodeSha256`과 비교 → 다르면 `update-function-code` → MCP 버전·404 확인, 같으면 건너뜀. IAM 역할 `amplify-lobster-deploy`(신뢰: Amplify, 기본 `AdministratorAccess-Amplify`는 분리, 인라인 `lobster-api-code-deploy` = lobster-api의 UpdateFunctionCode·GetFunction·GetFunctionConfiguration만) → Amplify 앱 서비스 역할로 연결. 액세스 키 없음. GitHub Actions 워크플로는 시험 전용으로 바꿈. 절차 `docs/CICD.md`
 - **자동 배포 첫 성공 = v0.6.0 배포 (12-05)**: Amplify 배포 21 성공(배포 19·20은 빌드 이미지에 `openssl` 없음, `--query` 한글 키 오류로 실패 → 스크립트 수정). 배포본 확인: MCP `initialize` 0.6.0, `instructions`에 `!바톤카드만들기`·`!바톤카드추가` 규칙, `tools/list` 5개(`add_entry` 포함), `/cards/nope` 404, 기존 카드 200, `/me/cards` 토큰 없음 401
+- **바톤 이어받기 v0.6.1 (12-05, 코드)**: 사용자 요청 "바톤을 이어받을 때 AI 의견 말고 앞사람이 어떻게 진행했는지 보이게" → MCP `instructions`에 `!바톤받기 {링크}`(요약만, 저장 안 함) 추가, `!바톤카드추가`는 먼저 **바톤 이어받기 요약**(원래 카드·각 주자의 누가·AI·질문·결과·메모 순서대로, AI 의견·추천 없음, 마지막 메모는 "📌 바톤과 함께 넘겨받은 말") → 사용자가 실제로 한 작업만 미리보기·저장, 작업이 없으면 묻기만. 지어낸 질문 금지. 시험 14개 통과, push로 Amplify 자동 배포
 - **MCP 이어 달리기 v0.6.0 (12-04, 코드)**: 새 도구 `add_entry`(카드에 `entries` 배열 `list_append`, `entryIds` 문자열 집합 조건으로 동시 재시도 중복 방지, 카드당 30개·약 350KB 제한, WebSocket `entry` 브로드캐스트), `get_card`·"AI용 복사"에 이어 달리기 포함, 화면 "🏃 이어 달리기"(N번 주자, 실시간 추가). MCP `instructions`에 `!바톤카드만들기`(미리보기 → 확인 → create_card)·`!바톤카드추가 {링크}`(get_card → 미리보기 → 확인 → add_entry) 규칙. 자동 시험 14개 통과, Playwright로 실시간 표시·XSS 정리 확인. **새 경로·테이블·환경 변수 없음** → Lambda 코드만 바꾸면 됨(현재 실행 역할 PowerUserAccess라 `UpdateItem` 권한 있음)
 - 배포 주소 체크리스트 D: 실시간 채팅(두 탭)·새로고침 유지·안내 문구·CloudWatch·Billing 확인, AI용 복사 → Claude 붙여넣기로 맥락 전달 확인
 
 ### ⏳ 남은 일 — Sprint 2 (마감 12/7 00:00 예상)
-- [ ] **사람이 Claude에서 확인 (v0.6 배포 후)**: 바톤 커넥터 켠 대화에서 `!바톤카드만들기` → 미리보기 → "응" → 링크 / 그 링크를 브라우저에 열어 둔 채 다른 대화에서 `!바톤카드추가 {링크}` → 화면에 "🏃 이어 달리기 1번 주자"가 새로고침 없이 뜨는지. (커넥터가 도구 목록을 캐시하면 커넥터를 껐다 켜기)
+- [ ] **사람이 Claude에서 확인 (v0.6 배포 후)**: 바톤 커넥터 켠 대화에서 `!바톤카드만들기` → 미리보기 → "응" → 링크 / 다른 대화에서 `!바톤받기 {링크}`로 앞사람 진행 요약이 AI 의견 없이 나오는지 / 그 링크를 브라우저에 열어 둔 채 다른 대화에서 `!바톤카드추가 {링크}` → 화면에 "🏃 이어 달리기 1번 주자"가 새로고침 없이 뜨는지. (커넥터가 도구 목록을 캐시하면 커넥터를 껐다 켜기)
 - [ ] **사람이 확인**: `docs/LOGIN.md` 8 확인 목록 — 구글로 로그인 → 이름 표시, 로그인 상태로 카드 만들기 → 📂 내 카드, 다른 기기 같은 목록, 로그아웃, 비로그인 기능 그대로
 - [ ] 김가윤 Gmail을 Google OAuth 테스트 사용자에 추가하거나, 월요일 사용자 시험 전에 동의 화면 **앱 게시**(지금은 테스트 중이라 등록된 계정만 로그인 가능)
 - [ ] 팀 Notion에 GCP 사용 기록 (역할: 구글 로그인 OAuth 클라이언트만 / 이유 / 무료 조건)
