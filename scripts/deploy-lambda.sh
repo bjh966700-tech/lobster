@@ -52,7 +52,7 @@ fi
 
 log "서버 코드가 바뀌어 Lambda를 갱신합니다 ($FN, $REGION)"
 aws lambda update-function-code --function-name "$FN" --region "$REGION" \
-  --zip-file "fileb://$ZIP" --query '{크기:CodeSize,수정:LastModified}' --output table
+  --zip-file "fileb://$ZIP" --query '{size:CodeSize,modified:LastModified}' --output table
 aws lambda wait function-updated-v2 --function-name "$FN" --region "$REGION"
 
 expected="$(sed -n 's/^const SERVER_VERSION = "\(.*\)";$/\1/p' "$SRC")"
