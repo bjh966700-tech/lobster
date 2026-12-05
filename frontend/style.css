@@ -179,6 +179,7 @@ main:has(#card-layout:not([hidden])) { max-width: 1180px; }
 .md :not(pre) > code { background: var(--soft); }
 .md table { border-collapse: collapse; display: block; overflow-x: auto; font-size: 15px; }
 .md th, .md td { border-bottom: 1px solid var(--line); padding: 8px 12px; text-align: left; }
+.md table, .md th, .md td { overflow-wrap: normal; word-break: keep-all; }
 .md th { color: var(--muted); font-weight: 700; }
 .md blockquote { margin: 12px 0; padding: 4px 16px; border-left: 3px solid var(--line); color: var(--muted); }
 .plain { white-space: pre-wrap; }
