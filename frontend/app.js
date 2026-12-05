@@ -183,7 +183,10 @@
     const u = auth.user();
     $("login-btn").hidden = !!u;
     $("user-box").hidden = !u;
-    if (u) $("user-name").textContent = u.name;
+    if (u) {
+      $("user-name").textContent = u.name;
+      $("user-initial").textContent = (u.name.replace(/[\u200B-\u200D\uFEFF]/g, "").trim()[0] || "나");
+    }
     $("login-btn").addEventListener("click", () => auth.login());
     $("logout-btn").addEventListener("click", () => auth.logout());
   }
@@ -288,7 +291,7 @@
       "ANSWER>>>"
     );
     (card.entries || []).forEach((e, i) => {
-      lines.push("", `## 🏃 이어 달리기 ${i + 1}${e.author ? ` (${e.author})` : ""}`);
+      lines.push("", `## 이어 달리기 ${i + 1}${e.author ? ` (${e.author})` : ""}`);
       if (e.memo) lines.push(`메모: ${e.memo}`);
       lines.push("<<<PROMPT", e.prompt, "PROMPT>>>", "<<<ANSWER", e.answer, "ANSWER>>>");
     });
@@ -325,6 +328,7 @@
     renderMarkdown($("c-answer"), card.answer);
     card.entries = card.entries || [];
     card.entries.forEach((e, i) => addEntry(e, i + 1));
+    showHandoff(card);
     $("card-loading").hidden = true;
     $("card-layout").hidden = false;
     initChat(card, (e) => {
@@ -332,7 +336,8 @@
       if (card.entries.some((x) => x.id === e.id)) return;
       card.entries.push(e);
       addEntry(e, card.entries.length, true);
-      toast("🏃 이어 달리기가 새로 붙었어요");
+      showHandoff(card);
+      toast("새 주자가 이어 달렸어요");
     });
 
     const msg = $("handoff-msg");
@@ -364,40 +369,68 @@
     });
   }
 
+  // "바톤과 함께 넘겨받은 말": 가장 최근 주자의 메모, 없으면 출발 메모
+  function showHandoff(card) {
+    const entries = card.entries || [];
+    let text = "", who = "";
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (entries[i].memo) { text = entries[i].memo; who = `${entries[i].author || "익명"} · ${i + 1}번 주자`; break; }
+    }
+    if (!text && card.memo) { text = card.memo; who = `${card.author || "익명"} · 출발`; }
+    $("c-handoff").hidden = !text;
+    $("c-handoff-text").textContent = text;
+    $("c-handoff-who").textContent = who;
+  }
+
   // "이어 달리기" 항목 하나 그리기 (사용자 입력은 textContent, 마크다운은 DOMPurify)
   function addEntry(e, n, fresh) {
     const li = document.createElement("li");
     li.className = "relay-item" + (fresh ? " fresh" : "");
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.setAttribute("aria-hidden", "true");
+    dot.textContent = String(n);
+    const body = document.createElement("div");
+    body.className = "leg-body";
     const meta = document.createElement("div");
-    meta.className = "meta";
-    const num = document.createElement("span");
-    num.className = "badge";
-    num.textContent = `${n}번 주자`;
-    const who = document.createElement("span");
-    who.textContent = [e.author || "익명", e.aiTool].filter(Boolean).join(" · ");
-    const when = document.createElement("span");
-    when.className = "muted";
-    when.textContent = new Date(e.createdAt).toLocaleString("ko-KR");
-    meta.append(num, who, when);
-    li.append(meta);
+    meta.className = "who-line";
+    const who = document.createElement("b");
+    who.textContent = `${n}번 주자 · ${e.author || "익명"}`;
+    const rest = document.createElement("span");
+    rest.textContent = [e.aiTool, new Date(e.createdAt).toLocaleString("ko-KR")].filter(Boolean).join(" · ");
+    meta.append(who, rest);
+    if (fresh) {
+      const nw = document.createElement("span");
+      nw.className = "new";
+      nw.textContent = "새로 도착";
+      meta.append(nw);
+    }
+    body.append(meta);
     if (e.memo) {
       const memo = document.createElement("div");
       memo.className = "memo";
-      memo.textContent = e.memo;
-      li.append(memo);
+      const l = document.createElement("span");
+      l.className = "label";
+      l.textContent = "메모";
+      const t = document.createElement("span");
+      t.className = "plain";
+      t.textContent = e.memo;
+      memo.append(l, t);
+      body.append(memo);
     }
-    for (const [cls, label, text] of [["prompt", "🙋 이어서 물어봤어요", e.prompt], ["answer", "🤖 AI 답변", e.answer]]) {
+    for (const [cls, label, text] of [["prompt", "질문", e.prompt], ["answer", "AI 답변", e.answer]]) {
       const block = document.createElement("div");
       block.className = "block " + cls;
       const l = document.createElement("div");
       l.className = "label";
       l.textContent = label;
-      const body = document.createElement("div");
-      body.className = "md";
-      renderMarkdown(body, text);
-      block.append(l, body);
-      li.append(block);
+      const md = document.createElement("div");
+      md.className = "md";
+      renderMarkdown(md, text);
+      block.append(l, md);
+      body.append(block);
     }
+    li.append(dot, body);
     $("relay-list").append(li);
     $("relay").hidden = false;
   }
@@ -595,8 +628,8 @@
         const actions = document.createElement("div");
         actions.className = "actions";
         const copy = document.createElement("button");
-        copy.className = "ghost small";
-        copy.textContent = "🔗 링크 복사";
+        copy.className = "btn btn-soft btn-sm";
+        copy.textContent = "링크 복사";
         copy.addEventListener("click", async () => toast((await copyText(cardUrl(c.id))) ? "링크를 복사했어요" : "복사에 실패했어요"));
         actions.append(copy);
         li.append(info, actions);
@@ -663,6 +696,9 @@
     initAuthUi();
     const params = new URLSearchParams(location.search);
     const id = params.get("id");
+    const view = params.get("view");
+    const current = id ? null : view === "mine" ? "nav-mine" : view === "connect" ? "nav-connect" : "nav-create";
+    if (current && $(current)) $(current).setAttribute("aria-current", "page");
     if (id) initView(id);
     else if (params.get("view") === "mine") initMine();
     else if (params.get("view") === "connect") initConnect();
