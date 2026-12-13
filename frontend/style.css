@@ -262,3 +262,7 @@ main:has(#card-layout:not([hidden])) { max-width: 1180px; }
   .mine-list li::before { display: none; }
   #user-name { max-width: 100px; }
 }
+
+/* 아래쪽 링크 */
+.site-foot { text-align: center; padding: 24px 16px 40px; font-size: 13px; }
+.site-foot a { color: #8B95A1; }
